@@ -107,7 +107,36 @@
     </aside>
 
     <section class="preview" aria-label="Live page preview">
-      <p class="mobile-pitch"><span>One link.</span> Check-in <span class="arrow">→</span> Live <span class="arrow">→</span> Recap</p>
+      <div class="stage-progress" aria-label="Preview match-day stage">
+        <div class="stage-progress-head">
+          <span class="stage-progress-label"><span class="stage-progress-pip"></span> Preview stage</span>
+          <span class="stage-progress-hint">Tap to switch</span>
+        </div>
+        <div class="stage-progress-track" role="tablist" aria-label="Match-day stage">
+          <span class="stage-progress-rail" aria-hidden="true"><span class="stage-progress-fill"></span></span>
+          <button class="stage-step is-active" type="button" role="tab" data-stage-tab="checkin" aria-selected="true">
+            <span class="stage-step-marker">
+              <span class="stage-step-num">01</span>
+              <svg class="ico stage-step-check"><use href="#i-check"></use></svg>
+            </span>
+            <span class="stage-step-name">Check-in</span>
+          </button>
+          <button class="stage-step" type="button" role="tab" data-stage-tab="live" aria-selected="false">
+            <span class="stage-step-marker">
+              <span class="stage-step-num">02</span>
+              <svg class="ico stage-step-check"><use href="#i-check"></use></svg>
+            </span>
+            <span class="stage-step-name">Live</span>
+          </button>
+          <button class="stage-step" type="button" role="tab" data-stage-tab="postgame" aria-selected="false">
+            <span class="stage-step-marker">
+              <span class="stage-step-num">03</span>
+              <svg class="ico stage-step-check"><use href="#i-check"></use></svg>
+            </span>
+            <span class="stage-step-name">Recap</span>
+          </button>
+        </div>
+      </div>
 
       <div class="phone-shell">
         <div class="phone-screen">
@@ -163,13 +192,13 @@
                 </div>
                 <div class="roster-card" id="rosterList"></div>
 
-                <button class="add-player-btn" id="addPlayerBtn" type="button">
+                <button class="add-player-btn" id="addPlayerBtn" type="button" hidden>
                   <span class="plus-circle"><svg class="ico"><use href="#i-plus"></use></svg></span>
                   Not on the list? Add your details
                   <svg class="ico arrow-ico"><use href="#i-arrow"></use></svg>
                 </button>
 
-                <form class="new-player-form" id="newPlayerForm" hidden>
+                <form class="new-player-form" id="newPlayerForm">
                   <div class="form-head">
                     <div>
                       <div class="overline">New player</div>
@@ -362,35 +391,6 @@
       <p class="demo-footnote"><svg class="ico"><use href="#i-info"></use></svg> One match-day link. Check-in before kickoff, live during play, analysis and video after upload.</p>
     </section>
   </main>
-
-  <!-- Inconspicuous mock controls: stage switching is only for demo purposes. -->
-  <button class="mock-trigger" id="mockTrigger" type="button" aria-label="Mock preview controls" aria-expanded="false" aria-controls="mockPanel">•••</button>
-  <div class="mock-panel" id="mockPanel" hidden>
-    <div class="mock-panel-head">
-      <span>Mock preview stage</span>
-      <button class="mock-close" id="mockClose" type="button" aria-label="Close mock controls"><svg class="ico"><use href="#i-close"></use></svg></button>
-    </div>
-    <div class="mock-stage-list">
-      <button class="mock-stage-btn" type="button" data-stage-tab="checkin" aria-pressed="true">
-        <span class="mock-stage-no">01</span>
-        <span class="mock-stage-copy"><strong>Check-in</strong><small>Before kickoff</small></span>
-        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
-      </button>
-      <button class="mock-stage-btn" type="button" data-stage-tab="live" aria-pressed="false">
-        <span class="mock-stage-no">02</span>
-        <span class="mock-stage-copy"><strong>Live</strong><small>During the match</small></span>
-        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
-      </button>
-      <button class="mock-stage-btn" type="button" data-stage-tab="postgame" aria-pressed="false">
-        <span class="mock-stage-no">03</span>
-        <span class="mock-stage-copy"><strong>Analysis &amp; Video</strong><small>After upload</small></span>
-        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
-      </button>
-    </div>
-    <div class="mock-panel-foot">
-      <span class="mock-shortcut">Tip: press 1 / 2 / 3</span>
-    </div>
-  </div>
 
   <dialog class="clip-dialog" id="clipDialog" aria-labelledby="dialogTitle">
     <div class="dialog-head">

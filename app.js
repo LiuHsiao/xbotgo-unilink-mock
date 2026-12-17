@@ -96,6 +96,7 @@ const MATCHES = {
 };
 
 const STAGES = ["checkin", "live", "postgame"];
+const STAGE_LABELS = { checkin: "Check-in", live: "Live", postgame: "Recap" };
 const STAGE_ALIASES = {
   checkin: "checkin", "check-in": "checkin", "check_in": "checkin", preg: "checkin",
   live: "live", "in-match": "live", during: "live",
@@ -281,7 +282,7 @@ function renderRoster() {
     list.innerHTML = `
       <div class="roster-empty">
         <strong>No players yet</strong>
-        <span>Tap “Not on the list? Add your details” to be the first to check in.</span>
+        <span>Add your details below to be the first to check in.</span>
       </div>`;
     updateCheckinSummary();
     return;
@@ -402,8 +403,13 @@ function updateStageUI(stage) {
     panel.hidden = panel.dataset.stagePanel !== stage;
   });
 
-  $$(".mock-stage-btn").forEach((tab) => {
-    tab.setAttribute("aria-pressed", String(tab.dataset.stageTab === stage));
+  const stageIndex = STAGES.indexOf(stage);
+  $$(".stage-step").forEach((step) => {
+    const stepIndex = STAGES.indexOf(step.dataset.stageTab);
+    const active = stepIndex === stageIndex;
+    step.classList.toggle("is-active", active);
+    step.classList.toggle("is-complete", stepIndex >= 0 && stepIndex < stageIndex);
+    step.setAttribute("aria-selected", String(active));
   });
 
   $$(".timeline-item").forEach((item) => {
@@ -424,12 +430,23 @@ function setStage(stage, updateHistory = true) {
   if (!STAGES.includes(stage)) return;
   currentStage = stage;
   updateStageUI(stage);
+  openNewPlayerFormForCheckin();
 
   if (updateHistory) {
     const url = new URL(window.location.href);
     if (stage === "checkin") url.searchParams.delete("stage");
     else url.searchParams.set("stage", stage);
     window.history.replaceState({}, "", url);
+  }
+}
+
+function openNewPlayerFormForCheckin() {
+  if (currentStage !== "checkin") return;
+  const form = $("#newPlayerForm");
+  const button = $("#addPlayerBtn");
+  if (form?.hidden) {
+    form.hidden = false;
+    if (button) button.hidden = true;
   }
 }
 
@@ -506,28 +523,12 @@ async function copyUniLink() {
 
 /* ── Events & wiring ─────────────────────────────────────── */
 
-function setMockPanel(open) {
-  const panel = $("#mockPanel");
-  const trigger = $("#mockTrigger");
-  if (!panel || !trigger) return;
-  panel.hidden = !open;
-  trigger.setAttribute("aria-expanded", String(open));
-}
-
 function wireEvents() {
-  $$(".mock-stage-btn").forEach((button) => {
+  $$(".stage-step").forEach((button) => {
     button.addEventListener("click", () => {
-      setStage(button.dataset.stageTab);
-      setMockPanel(false);
-      showToast(`Mock stage: ${button.querySelector("strong")?.textContent || button.dataset.stageTab}`);
+      if (button.dataset.stageTab !== currentStage) setStage(button.dataset.stageTab);
     });
   });
-
-  $("#mockTrigger")?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    setMockPanel($("#mockPanel")?.hidden ?? false);
-  });
-  $("#mockClose")?.addEventListener("click", () => setMockPanel(false));
 
   $("#rosterList")?.addEventListener("click", (event) => {
     const row = event.target.closest(".player-row");
@@ -591,12 +592,6 @@ function wireEvents() {
 
     const clipButton = event.target.closest("[data-clip-title]");
     if (clipButton) openClip(clipButton.dataset.clipTitle, clipButton.dataset.clipMeta);
-
-    const panel = $("#mockPanel");
-    const trigger = $("#mockTrigger");
-    if (panel && !panel.hidden && !panel.contains(event.target) && !(trigger && trigger.contains(event.target))) {
-      setMockPanel(false);
-    }
   });
 
   $("#livePlayToggle")?.addEventListener("click", toggleLivePlayback);
@@ -618,7 +613,6 @@ function wireEvents() {
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       if ($("#clipDialog")?.open) closeClip();
-      else setMockPanel(false);
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -628,8 +622,7 @@ function wireEvents() {
     if (byKey[event.key] && byKey[event.key] !== currentStage) {
       event.preventDefault();
       setStage(byKey[event.key]);
-      setMockPanel(false);
-      showToast(`Mock stage: ${byKey[event.key] === "checkin" ? "Check-in" : byKey[event.key] === "live" ? "Live" : "Analysis & Video"}`);
+      showToast(`Stage: ${STAGE_LABELS[byKey[event.key]]}`);
     }
   });
 }

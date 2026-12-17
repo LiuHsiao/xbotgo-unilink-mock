@@ -42,9 +42,10 @@ and share actions use the full public mock URL (fixture data included).
 ## Page interactions
 
 - Tap a player row to check in; the count and progress update.
-- Tap **Not on the list? Add your details** to add a player and check in.
-  Name, jersey number and **email or phone** are required; an email or phone
-  number is validated before the check-in is accepted.
+- The **Add your details** form is expanded by default in Check-in. Cancel
+  collapses it to the **Not on the list? Add your details** row; returning to
+  Check-in re-expands it. Name, jersey number and **email or phone** are required;
+  an email or phone number is validated before the check-in is accepted.
 - On **Live**, the sample clip loops; tap the video to pause / resume. Score,
   match feed, viewers and stats are part of the mock.
 - On **Analysis & Video**, tap the hero recap or a **Top moments** row to open
@@ -52,13 +53,12 @@ and share actions use the full public mock URL (fixture data included).
 - Share / copy controls copy the current preview link (including the embedded
   fixture details and the current stage).
 
-### Inconspicuous mock controls
+### Stage progress switch
 
-The stage switch is intentionally hidden from the public page:
-
-- Tap the tiny **•••** button in the bottom-right corner.
-- Choose **Check-in / Live / Analysis & Video** in the panel.
-- Or press **1 / 2 / 3** on a keyboard.
+Above the phone preview is a three-step progress bar — **Check-in → Live → Recap**
+— for the mock. Tap any step to switch directly; completed steps get a check and
+the rail fills to the active stage. **1 / 2 / 3** on a keyboard also works. The bar
+is labelled "Preview stage / Tap to switch".
 
 ## Run locally
 

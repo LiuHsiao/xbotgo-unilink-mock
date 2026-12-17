@@ -488,6 +488,163 @@ a { color: inherit; }
 
 .mock-note .ico { width: 12px; height: 12px; margin-top: 2px; opacity: 0.65; }
 
+/* ── Top stage progress (mock switcher) ─────────────────── */
+
+.stage-progress {
+  width: 100%;
+  margin: 4px 0 16px;
+  padding: 12px 15px 13px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 14px 30px rgba(0, 0, 0, 0.16);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.stage-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.stage-progress-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(243, 248, 243, 0.42);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+}
+
+.stage-progress-pip {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--stage);
+  box-shadow: 0 0 8px var(--stage);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.stage-progress-hint {
+  color: rgba(243, 248, 243, 0.26);
+  font-size: 8px;
+  letter-spacing: 0.05px;
+}
+
+.stage-progress-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+}
+
+.stage-progress-rail {
+  position: absolute;
+  top: 11px;
+  left: 16.666%;
+  right: 16.666%;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.stage-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--stage));
+  transition: width 0.32s cubic-bezier(0.22, 0.75, 0.3, 1);
+}
+
+body[data-stage="live"] .stage-progress-fill { width: 50%; }
+body[data-stage="postgame"] .stage-progress-fill { width: 100%; }
+
+.stage-step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stage-step-marker {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: #0B130F;
+  color: rgba(243, 248, 243, 0.4);
+  box-shadow: 0 0 0 3px #0b130f;
+  transition: background 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.stage-step-num {
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.stage-step-check {
+  display: none;
+  width: 11px;
+  height: 11px;
+}
+
+.stage-step-name {
+  color: rgba(243, 248, 243, 0.38);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.02px;
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.stage-step:hover .stage-step-marker {
+  border-color: rgba(255, 255, 255, 0.26);
+  color: rgba(243, 248, 243, 0.74);
+}
+
+.stage-step:hover .stage-step-name { color: rgba(243, 248, 243, 0.72); }
+
+.stage-step.is-complete .stage-step-marker {
+  border-color: rgba(184, 244, 76, 0.28);
+  background: rgba(184, 244, 76, 0.11);
+  color: var(--accent);
+}
+
+.stage-step.is-complete .stage-step-num { display: none; }
+.stage-step.is-complete .stage-step-check { display: block; }
+.stage-step.is-complete .stage-step-name { color: rgba(243, 248, 243, 0.6); }
+
+.stage-step.is-active .stage-step-marker {
+  border-color: var(--stage);
+  background: var(--stage);
+  color: #061209;
+  box-shadow: 0 0 0 3px var(--stage-soft), 0 0 18px var(--stage-soft);
+}
+
+.stage-step.is-active .stage-step-num { display: block; }
+.stage-step.is-active .stage-step-check { display: none; }
+.stage-step.is-active .stage-step-name { color: #fff; }
+
 /* ── Phone preview ──────────────────────────────────────── */
 
 .preview {
@@ -1849,166 +2006,6 @@ a { color: inherit; }
 .btn-ghost:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.17); }
 .btn-ghost .ico { width: 13px; height: 13px; }
 
-/* ── Inconspicuous mock controls ─────────────────────────── */
-
-.mock-trigger {
-  position: fixed;
-  z-index: 70;
-  right: 24px;
-  bottom: 22px;
-  width: 34px;
-  height: 34px;
-  padding: 0 0 4px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(9, 14, 11, 0.58);
-  color: rgba(243, 248, 243, 0.36);
-  font-size: 11px;
-  letter-spacing: 1.5px;
-  line-height: 1;
-  opacity: 0.42;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  transition: opacity 0.18s ease, color 0.18s ease, background 0.18s ease;
-}
-
-.mock-trigger:hover,
-.mock-trigger[aria-expanded="true"] {
-  opacity: 1;
-  color: rgba(243, 248, 243, 0.8);
-  background: rgba(14, 21, 17, 0.94);
-}
-
-.mock-panel {
-  position: fixed;
-  z-index: 80;
-  right: 24px;
-  bottom: 66px;
-  width: 268px;
-  padding: 10px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: #0e1512;
-  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  animation: stageIn 0.18s ease both;
-}
-
-.mock-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 4px 8px;
-  color: rgba(243, 248, 243, 0.42);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.85px;
-  text-transform: uppercase;
-}
-
-.mock-close {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: transparent;
-  color: rgba(243, 248, 243, 0.42);
-}
-
-.mock-close:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
-.mock-close .ico { width: 11px; height: 11px; }
-
-.mock-stage-list { display: flex; flex-direction: column; gap: 2px; }
-
-.mock-stage-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  text-align: left;
-  transition: background 0.14s ease;
-}
-
-.mock-stage-btn:hover { background: rgba(255, 255, 255, 0.045); }
-.mock-stage-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.055); }
-
-.mock-stage-no {
-  width: 16px;
-  flex: none;
-  color: rgba(243, 248, 243, 0.3);
-  font-family: var(--mono);
-  font-size: 8.5px;
-  font-weight: 700;
-}
-
-.mock-stage-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 7px;
-}
-
-.mock-stage-copy strong {
-  color: rgba(243, 248, 243, 0.7);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.mock-stage-copy small {
-  color: rgba(243, 248, 243, 0.3);
-  font-size: 8.5px;
-  white-space: nowrap;
-}
-
-.mock-stage-btn[aria-pressed="true"] .mock-stage-copy strong { color: #fff; }
-.mock-stage-btn[aria-pressed="true"] .mock-stage-copy small { color: rgba(243, 248, 243, 0.42); }
-
-.mock-stage-check {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  color: var(--stage);
-  opacity: 0;
-}
-
-.mock-stage-btn[aria-pressed="true"] .mock-stage-check { opacity: 1; }
-
-.mock-panel-foot {
-  margin-top: 8px;
-  padding: 8px 4px 2px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.mock-shortcut {
-  color: rgba(243, 248, 243, 0.25);
-  font-size: 8px;
-  letter-spacing: 0.15px;
-}
-
-.mock-panel-foot a {
-  color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.mock-panel-foot a:hover { text-decoration: underline; }
-
 /* ── Demo caption under phone ───────────────────────────── */
 
 .demo-footnote {
@@ -2116,6 +2113,9 @@ a { color: inherit; }
 
   .preview { max-width: 430px; margin: 0 auto; }
 
+  .stage-progress { margin: 0 0 13px; padding: 11px 13px 12px; }
+  .stage-step-name { font-size: 10px; }
+
   .mobile-pitch {
     display: flex;
     align-items: center;
@@ -2157,8 +2157,6 @@ a { color: inherit; }
 
   .demo-footnote { width: 100%; margin-left: auto; margin-right: auto; }
 
-  .mock-trigger { right: 14px; bottom: 14px; }
-  .mock-panel { right: 14px; bottom: 56px; width: min(268px, calc(100vw - 28px)); }
 
 }
 
