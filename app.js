@@ -155,17 +155,42 @@ function replaceTeamStrings(value, home, away) {
 
 function buildCustomMatch(raw, template, code) {
   const source = template || MATCHES.edb8da05;
-  const home = cleanConfigText(raw.home, source.home, 18);
-  const away = cleanConfigText(raw.away, source.away, 18);
+  const titleText = cleanConfigText(raw.title, "", 52);
+  const parsedTitle = titleText.match(/^(.+?)\s+vs\.?\s+(.+)$/i);
+  const titleHome = parsedTitle ? parsedTitle[1].trim() : (titleText || undefined);
+  const titleAway = parsedTitle ? parsedTitle[2].trim() : (titleText ? "Opponent" : undefined);
+  const home = cleanConfigText(raw.home ?? titleHome, source.home, 18);
+  const away = cleanConfigText(raw.away ?? titleAway, source.away, 18);
   const result = replaceTeamStrings(JSON.parse(JSON.stringify(source)), home, away);
   result.code = code;
   result.home = home;
   result.away = away;
-  result.title = `${home} vs ${away}`;
+  result.title = titleText || `${home} vs ${away}`;
   result.dateShort = cleanConfigText(raw.date, source.dateShort, 28);
   result.venue = cleanConfigText(raw.venue, source.venue, 34);
   result.format = cleanConfigText(raw.format, source.format, 24);
   result.mode = cleanConfigText(raw.mode, source.mode, 14);
+  if (Array.isArray(raw.roster)) {
+    const accents = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
+    result.roster = raw.roster.slice(0, 40).map((entry, index) => {
+      let name = "";
+      let number = "";
+      let position = "";
+      let checkedIn = false;
+      if (Array.isArray(entry)) {
+        [name, number, position, checkedIn] = entry;
+      } else if (entry && typeof entry === "object") {
+        name = entry.name; number = entry.number; position = entry.position; checkedIn = entry.checkedIn;
+      }
+      return {
+        name: cleanConfigText(name, `Player ${index + 1}`, 24),
+        number: cleanConfigText(number, "", 3),
+        position: cleanConfigText(position, "", 10),
+        checkedIn: Boolean(checkedIn),
+        accent: accents[index % accents.length]
+      };
+    });
+  }
   return result;
 }
 
@@ -238,9 +263,11 @@ function updateCheckinSummary() {
   const countPill = $("#countPill");
   if (countPill) countPill.textContent = `${checked} / ${total}`;
   const head = $("#checkinHead");
-  if (head) head.textContent = total > 0 && checked === total
-    ? "Everyone's checked in"
-    : `${checked} of ${total} checked in`;
+  if (head) head.textContent = total === 0
+    ? "No one checked in yet"
+    : checked === total
+      ? "Everyone's checked in"
+      : `${checked} of ${total} checked in`;
   const progress = $("#progressFill");
   if (progress) progress.style.width = `${total ? (checked / total) * 100 : 0}%`;
   const rosterCount = $("#rosterCount");
@@ -250,6 +277,15 @@ function updateCheckinSummary() {
 function renderRoster() {
   const list = $("#rosterList");
   if (!list) return;
+  if (!match.roster.length) {
+    list.innerHTML = `
+      <div class="roster-empty">
+        <strong>No players yet</strong>
+        <span>Tap “Not on the list? Add your details” to be the first to check in.</span>
+      </div>`;
+    updateCheckinSummary();
+    return;
+  }
   list.innerHTML = match.roster.map((player, index) => {
     const initials = player.name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
     const sub = [`#${player.number}`, player.position].filter(Boolean).join(" · ");
@@ -518,8 +554,20 @@ function wireEvents() {
     const number = String(data.get("number") || "").trim();
     const position = String(data.get("position") || "MID");
     const contact = String(data.get("contact") || "").trim();
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
+    const isPhone = /^\+?[\d][\d\s().-]{5,}$/.test(contact);
     if (!name || !number) {
       showToast("Add your name and jersey number");
+      return;
+    }
+    if (!contact) {
+      showToast("Add your email or phone to check in");
+      form.querySelector('input[name="contact"]')?.focus();
+      return;
+    }
+    if (!isEmail && !isPhone) {
+      showToast("Enter a valid email or phone number");
+      form.querySelector('input[name="contact"]')?.focus();
       return;
     }
     const accents = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
