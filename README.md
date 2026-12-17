@@ -7,6 +7,12 @@ URL, three stages: **Check-in → Live → Analysis & Video**.
 - Another fixture: <https://liuhsiao.github.io/xbotgo-unilink-mock/u/fa2e195f>
 - Mock link generator: <https://liuhsiao.github.io/xbotgo-unilink-mock/create.html>
 
+![Check-in](shots/01-checkin.png)
+
+| Live | Analysis & Video | Generator |
+|---|---|---|
+| ![Live](shots/02-live.png) | ![Post-game](shots/03-postgame.png) | ![Generator](shots/create.png) |
+
 The generator packs the fixture details (teams, date, venue, format, starting
 stage) into the URL's `d` query parameter. No backend is required; the link works
 from any static host.
