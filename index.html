@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050807">
+  <meta name="description" content="XbotGo UniLink — check in, watch live, and see analysis and video from one match-day link.">
+  <meta property="og:title" content="XbotGo UniLink · Match day">
+  <meta property="og:description" content="One link for check-in, live and match recap.">
+  <meta property="og:type" content="website">
+  <title>XbotGo UniLink</title>
+  <base id="appBase" href="/">
+  <script>
+    (function () {
+      var base = /^\/xbotgo-unilink-mock(\/|$)/.test(location.pathname)
+        ? "/xbotgo-unilink-mock/"
+        : "/";
+      window.XBOTGO_BASE_PATH = base;
+      document.getElementById("appBase").setAttribute("href", base);
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-stage="checkin">
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a4 4 0 0 0 5.7.1l2.6-2.6a4 4 0 0 0-5.7-5.7L11.3 6.6"/><path d="M14 10.5a4 4 0 0 0-5.7-.1l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.3-1.3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5.2-7 10.6-7 10.6S5 15.2 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2L18.5 7.8"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="2.7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8.5 5 7 7-7 7"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20v-1.5A5.5 5.5 0 0 1 9 13a5.5 5.5 0 0 1 5.5 5.5V20"/><path d="M15.5 5.3a3.2 3.2 0 0 1 0 5.4M17 13.2a5.2 5.2 0 0 1 3.5 4.9V20"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.6 4.7 3.1 7.2 7.8 7.8-4.7.6-7.2 3.1-7.8 7.8-.6-4.7-3.1-7.2-7.8-7.8 4.7-.6 7.2-3.1 7.8-7.8Z"/><path d="M19 16.5c.2 1.6 1.1 2.5 2.7 2.7-1.6.2-2.5 1.1-2.7 2.7-.2-1.6-1.1-2.5-2.7-2.7 1.6-.2 2.5-1.1 2.7-2.7Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13.5 2.8-7.3 10h5l-1 8.4 7.3-10h-5Z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m0 0-5-5m5 5-5 5"/></symbol>
+    <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m12 7.2 3 2.2-1.2 3.5h-3.6L9 9.4Zm0 11.2v-2.7m6.4-6.2-2.7.9M6.3 9.5l2.7.9m-.3 6.7 1.9-2.4m3.8 2.4-1.9-2.4"/></symbol>
+  </svg>
+
+  <header class="site-head">
+    <a class="brand" href="./" aria-label="XbotGo UniLink home">
+      <img src="assets/xbotgo-logo.png" alt="XbotGo">
+      <span class="brand-divider"></span>
+      <span class="brand-word">UniLink</span>
+    </a>
+  </header>
+
+  <main class="layout">
+    <aside class="intro">
+      <div class="eyebrow"><span class="eyebrow-line"></span> One link · The whole match day</div>
+      <h1>One link.<br><span>Three moments.</span></h1>
+      <p class="lede">Share it once with your players. The same URL opens check-in before kickoff, the live stream during play, then analysis and videos after upload.</p>
+
+      <div class="unilink-card">
+        <div class="unilink-card-top">
+          <span class="mini-label">This match's UniLink</span>
+          <span class="same-tag">Same URL every stage</span>
+        </div>
+        <div class="unilink-row">
+          <span class="link-icon"><svg class="ico"><use href="#i-link"></use></svg></span>
+          <span class="unilink-url"><span class="url-host">xbotgo.com</span>/u/<span data-bind="code"></span></span>
+          <button class="icon-btn copy-intro" type="button" data-copy aria-label="Copy UniLink">
+            <svg class="ico"><use href="#i-copy"></use></svg>
+          </button>
+        </div>
+        <p class="unilink-hint">Shared with players before the match. No new link on match day.</p>
+      </div>
+
+      <ol class="timeline" aria-label="Match day stages">
+        <li class="timeline-item">
+          <div class="timeline-btn" data-timeline-stage="checkin">
+            <span class="timeline-dot">01</span>
+            <span class="timeline-copy">
+              <span class="timeline-top"><strong>Check-in</strong><span>Before kickoff</span></span>
+              <span class="timeline-desc">Players claim their spot, jersey and position.</span>
+            </span>
+          </div>
+        </li>
+        <li class="timeline-item">
+          <div class="timeline-btn" data-timeline-stage="live">
+            <span class="timeline-dot">02</span>
+            <span class="timeline-copy">
+              <span class="timeline-top"><strong>Live</strong><span>During the match</span></span>
+              <span class="timeline-desc">The same link opens the stream for everyone watching.</span>
+            </span>
+          </div>
+        </li>
+        <li class="timeline-item">
+          <div class="timeline-btn" data-timeline-stage="postgame">
+            <span class="timeline-dot">03</span>
+            <span class="timeline-copy">
+              <span class="timeline-top"><strong>Analysis &amp; Video</strong><span>After upload</span></span>
+              <span class="timeline-desc">Recap, highlights, stats and full match.</span>
+            </span>
+          </div>
+        </li>
+      </ol>
+
+      <p class="mock-note"><svg class="ico"><use href="#i-info"></use></svg> The link never changes. What opens behind it moves with the match: check-in, then live, then analysis and video.</p>
+    </aside>
+
+    <section class="preview" aria-label="Live page preview">
+      <p class="mobile-pitch"><span>One link.</span> Check-in <span class="arrow">→</span> Live <span class="arrow">→</span> Recap</p>
+
+      <div class="phone-shell">
+        <div class="phone-screen">
+          <div class="phone-status">
+            <span>9:41</span>
+            <span class="status-icons">
+              <svg class="signal" viewBox="0 0 20 14" aria-hidden="true"><rect x="1" y="9" width="3" height="4" rx="1"/><rect x="6" y="6" width="3" height="7" rx="1"/><rect x="11" y="3" width="3" height="10" rx="1"/><rect x="16" y="0" width="3" height="13" rx="1"/></svg>
+              <svg class="wifi" viewBox="0 0 20 14" aria-hidden="true"><path d="M1.5 4.8a12 12 0 0 1 17 0M4.5 8a8 8 0 0 1 11 0M7.5 11.2a4 4 0 0 1 5 0"/><circle cx="10" cy="13" r="1"/></svg>
+              <span class="battery"><span></span></span>
+            </span>
+          </div>
+          <div class="browserbar">
+            <span class="browser-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+            <span class="browser-url">xbotgo.com/u/<span data-bind="code"></span></span>
+            <span class="browser-more" aria-hidden="true">•••</span>
+          </div>
+
+          <div class="page">
+            <!-- 01 · CHECK-IN -->
+            <section class="stage-panel stage-checkin" data-stage-panel="checkin">
+              <div class="hero hero-checkin">
+                <div class="hero-shade"></div>
+                <div class="hero-top">
+                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
+                </div>
+                <div class="hero-copy">
+                  <span class="stage-kicker"><span class="pulse-dot"></span> Check-in is open</span>
+                  <h2 data-bind="title">Falcons vs Lions</h2>
+                  <div class="hero-meta">
+                    <span><svg class="ico"><use href="#i-clock"></use></svg><span data-bind="dateShort"></span></span>
+                    <span><svg class="ico"><use href="#i-pin"></use></svg><span data-bind="venue"></span></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="page-body">
+                <div class="checkin-summary">
+                  <div class="summary-head">
+                    <div>
+                      <div class="overline">Match check-in</div>
+                      <h3 id="checkinHead">2 of 3 checked in</h3>
+                    </div>
+                    <span class="count-pill" id="countPill">2 / 3</span>
+                  </div>
+                  <div class="progress" aria-hidden="true"><span id="progressFill" style="width:66.7%"></span></div>
+                  <p class="summary-note">Tap your name to check in, or add your details below.</p>
+                </div>
+
+                <div class="section-head">
+                  <h3>Who's in</h3>
+                  <span class="section-side"><span data-bind="format"></span> · <span data-bind="mode"></span></span>
+                </div>
+                <div class="roster-card" id="rosterList"></div>
+
+                <button class="add-player-btn" id="addPlayerBtn" type="button">
+                  <span class="plus-circle"><svg class="ico"><use href="#i-plus"></use></svg></span>
+                  Not on the list? Add your details
+                  <svg class="ico arrow-ico"><use href="#i-arrow"></use></svg>
+                </button>
+
+                <form class="new-player-form" id="newPlayerForm" hidden>
+                  <div class="form-head">
+                    <div>
+                      <div class="overline">New player</div>
+                      <h3>Add your details</h3>
+                    </div>
+                    <button class="text-btn" id="cancelAddBtn" type="button">Cancel</button>
+                  </div>
+                  <div class="form-grid">
+                    <label class="field"><span>Name</span><input name="name" type="text" placeholder="e.g. Sam" autocomplete="given-name" required></label>
+                    <label class="field field-number"><span>Jersey #</span><input name="number" type="text" inputmode="numeric" maxlength="2" placeholder="12" required></label>
+                  </div>
+                  <div class="form-grid">
+                    <label class="field"><span>Position</span>
+                      <select name="position">
+                        <option value="GK">Goalkeeper</option>
+                        <option value="DEF">Defender</option>
+                        <option value="MID" selected>Midfielder</option>
+                        <option value="FWD">Forward</option>
+                      </select>
+                    </label>
+                    <label class="field"><span>Email or phone</span><input name="contact" type="text" placeholder="Optional"></label>
+                  </div>
+                  <button class="btn-primary" type="submit">Confirm check-in</button>
+                </form>
+
+                <div class="next-card">
+                  <span class="next-icon"><svg class="ico"><use href="#i-bolt"></use></svg></span>
+                  <div>
+                    <strong>Next on this link</strong>
+                    <p>When the whistle goes, this same page switches to the live stream.</p>
+                  </div>
+                  <svg class="ico next-arrow"><use href="#i-chevron"></use></svg>
+                </div>
+
+                <div class="page-foot">
+                  <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
+                  <span>Check-in → Live → Analysis &amp; Video</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 02 · LIVE -->
+            <section class="stage-panel stage-live" data-stage-panel="live" hidden>
+              <div class="live-player" id="livePlayer" data-playing="false">
+                <video id="liveVideo" muted loop playsinline preload="metadata" poster="assets/live-cover.jpg">
+                  <source src="assets/match-playback.mp4" type="video/mp4">
+                </video>
+                <div class="live-shade"></div>
+                <div class="hero-top live-top">
+                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <div class="live-top-actions">
+                    <span class="live-pill"><span class="pulse-dot"></span> LIVE</span>
+                    <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
+                  </div>
+                </div>
+                <button class="live-play-toggle" id="livePlayToggle" type="button" aria-label="Pause live preview">
+                  <svg class="ico ico-play"><use href="#i-play"></use></svg>
+                  <svg class="ico ico-pause"><use href="#i-pause"></use></svg>
+                </button>
+                <div class="live-scoreboard">
+                  <div class="score-row">
+                    <span class="score-team"><span class="team-dot home"></span><span data-bind="home"></span></span>
+                    <span class="score-numbers"><strong data-bind="homeScore"></strong><span>–</span><strong data-bind="awayScore"></strong></span>
+                    <span class="score-team right"><span data-bind="away"></span><span class="team-dot away"></span></span>
+                  </div>
+                  <div class="score-meta"><span class="live-min"><span class="pulse-dot"></span><span>2nd half · <span data-bind="liveMinute"></span>′</span></span><span><span data-bind="format"></span></span></div>
+                </div>
+              </div>
+
+              <div class="page-body">
+                <div class="live-heading">
+                  <div>
+                    <div class="overline">In the match</div>
+                    <h2 data-bind="title"></h2>
+                    <p class="live-sub"><span data-bind="venue"></span> · <span data-bind="dateShort"></span></p>
+                  </div>
+                  <span class="viewers"><svg class="ico"><use href="#i-users"></use></svg><span data-bind="viewers"></span> watching</span>
+                </div>
+
+                <div class="section-head">
+                  <h3>Match feed</h3>
+                  <span class="feed-live"><span class="pulse-dot"></span> Live updates</span>
+                </div>
+                <ol class="event-list" id="eventList"></ol>
+
+                <div class="live-stats" id="liveStats"></div>
+
+                <div class="next-card">
+                  <span class="next-icon"><svg class="ico"><use href="#i-bolt"></use></svg></span>
+                  <div>
+                    <strong>At full time</strong>
+                    <p>This link becomes the match recap: analysis, highlights and full video.</p>
+                  </div>
+                  <svg class="ico next-arrow"><use href="#i-chevron"></use></svg>
+                </div>
+
+                <div class="page-foot">
+                  <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
+                  <span>Check-in → Live → Analysis &amp; Video</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 03 · ANALYSIS & VIDEO -->
+            <section class="stage-panel stage-postgame" data-stage-panel="postgame" hidden>
+              <div class="hero hero-recap">
+                <div class="hero-shade"></div>
+                <div class="hero-top">
+                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
+                </div>
+                <div class="hero-copy">
+                  <span class="stage-kicker fulltime"><span class="dot"></span> Full time</span>
+                  <div class="final-score">
+                    <div class="final-team"><span data-bind="home"></span><strong data-bind="homeScore"></strong></div>
+                    <span class="final-dash">–</span>
+                    <div class="final-team right"><strong data-bind="awayScore"></strong><span data-bind="away"></span></div>
+                  </div>
+                  <div class="hero-meta">
+                    <span><svg class="ico"><use href="#i-clock"></use></svg><span data-bind="dateShort"></span></span>
+                    <span><svg class="ico"><use href="#i-pin"></use></svg><span data-bind="venue"></span></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="page-body">
+                <div class="recap-heading">
+                  <div>
+                    <div class="overline">Post-match</div>
+                    <h2>Match recap</h2>
+                  </div>
+                  <span class="ready-pill"><span class="dot"></span> Ready to watch</span>
+                </div>
+                <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
+
+                <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
+                  <img src="assets/live-cover.jpg" alt="Match highlights">
+                  <span class="feature-shade"></span>
+                  <span class="feature-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+                  <span class="feature-copy">
+                    <span>Match highlights · 1:30</span>
+                    <strong>Watch the match recap</strong>
+                  </span>
+                </button>
+
+                <div class="section-head">
+                  <h3>Top moments</h3>
+                  <span class="section-side" id="clipCount">3 clips</span>
+                </div>
+                <div class="clip-list" id="clipList"></div>
+
+                <div class="analysis-card">
+                  <div class="analysis-head">
+                    <div class="analysis-title">
+                      <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
+                      <div>
+                        <div class="overline">XbotGo AI</div>
+                        <h3>Match analysis</h3>
+                      </div>
+                    </div>
+                    <span class="ai-pill">AI recap</span>
+                  </div>
+                  <ul class="insight-list" id="insightList"></ul>
+                  <div class="stat-legend">
+                    <span><i class="team-dot home"></i><span data-bind="home"></span></span>
+                    <span><i class="team-dot away"></i><span data-bind="away"></span></span>
+                  </div>
+                  <div class="stat-list" id="statList"></div>
+                </div>
+
+                <div class="recap-actions">
+                  <button class="btn-primary" type="button" data-copy>
+                    <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
+                  </button>
+                  <a class="btn-ghost" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
+                    <svg class="ico"><use href="#i-download"></use></svg> Save recap
+                  </a>
+                </div>
+
+                <div class="page-foot">
+                  <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
+                  <span>Check-in → Live → Analysis &amp; Video</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <p class="demo-footnote"><svg class="ico"><use href="#i-info"></use></svg> One match-day link. Check-in before kickoff, live during play, analysis and video after upload.</p>
+    </section>
+  </main>
+
+  <!-- Inconspicuous mock controls: stage switching is only for demo purposes. -->
+  <button class="mock-trigger" id="mockTrigger" type="button" aria-label="Mock preview controls" aria-expanded="false" aria-controls="mockPanel">•••</button>
+  <div class="mock-panel" id="mockPanel" hidden>
+    <div class="mock-panel-head">
+      <span>Mock preview stage</span>
+      <button class="mock-close" id="mockClose" type="button" aria-label="Close mock controls"><svg class="ico"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="mock-stage-list">
+      <button class="mock-stage-btn" type="button" data-stage-tab="checkin" aria-pressed="true">
+        <span class="mock-stage-no">01</span>
+        <span class="mock-stage-copy"><strong>Check-in</strong><small>Before kickoff</small></span>
+        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
+      </button>
+      <button class="mock-stage-btn" type="button" data-stage-tab="live" aria-pressed="false">
+        <span class="mock-stage-no">02</span>
+        <span class="mock-stage-copy"><strong>Live</strong><small>During the match</small></span>
+        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
+      </button>
+      <button class="mock-stage-btn" type="button" data-stage-tab="postgame" aria-pressed="false">
+        <span class="mock-stage-no">03</span>
+        <span class="mock-stage-copy"><strong>Analysis &amp; Video</strong><small>After upload</small></span>
+        <svg class="ico mock-stage-check"><use href="#i-check"></use></svg>
+      </button>
+    </div>
+    <div class="mock-panel-foot">
+      <span class="mock-shortcut">Tip: press 1 / 2 / 3</span>
+      <a href="create.html">＋ Make a new mock</a>
+    </div>
+  </div>
+
+  <dialog class="clip-dialog" id="clipDialog" aria-labelledby="dialogTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="overline" id="dialogMeta">XbotGo UniLink</div>
+        <h3 id="dialogTitle">Match highlights</h3>
+      </div>
+      <button class="round-btn dark" id="dialogClose" type="button" aria-label="Close clip"><svg class="ico"><use href="#i-close"></use></svg></button>
+    </div>
+    <video id="dialogVideo" controls playsinline preload="metadata" poster="assets/live-cover.jpg">
+      <source src="assets/match-playback.mp4" type="video/mp4">
+    </video>
+    <p class="dialog-note"><svg class="ico"><use href="#i-info"></use></svg> Clip playback is a local preview using the app's sample footage.</p>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
