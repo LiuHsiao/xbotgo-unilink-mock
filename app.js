@@ -106,11 +106,28 @@ const STAGE_ALIASES = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
+const ACCENTS = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
+const STORAGE_PREFIX = "xbotgo-unilink-mock:v1:";
+
 const basePath = window.XBOTGO_BASE_PATH || "/";
 const body = document.body;
 const params = new URLSearchParams(window.location.search);
-const pathCode = (window.location.pathname.match(/\/u\/([a-zA-Z0-9]+)/) || [])[1];
 const fallback = MATCHES.edb8da05;
+
+let match = null;
+let linkUnavailable = false;
+let currentStage = STAGE_ALIASES[(params.get("stage") || "checkin").toLowerCase()] || "checkin";
+let toastTimer = null;
+
+/* Local, per-link mock state. Contacts live only in this browser's localStorage
+   and are never put on roster objects or rendered in full. */
+let storageKey = "";
+let state = createEmptyState();
+let formMode = "new"; // "new" (add details) | "player" (selected roster player) | "update" (change contact)
+let formPlayerId = null;
+let pendingOtp = null;
+let otpSendLockUntil = 0;
+let checkinLockUntil = 0;
 
 function codeForTitle(title) {
   const normalized = (String(title).toLowerCase().match(/[\p{L}\p{N}]/gu) || []).join("");
@@ -171,8 +188,10 @@ function buildCustomMatch(raw, template, code) {
   result.venue = cleanConfigText(raw.venue, source.venue, 34);
   result.format = cleanConfigText(raw.format, source.format, 24);
   result.mode = cleanConfigText(raw.mode, source.mode, 14);
+  // A custom link without a roster must not inherit the sample roster from the
+  // template; it shows the empty-roster state instead.
+  result.roster = [];
   if (Array.isArray(raw.roster)) {
-    const accents = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
     result.roster = raw.roster.slice(0, 40).map((entry, index) => {
       let name = "";
       let number = "";
@@ -188,26 +207,63 @@ function buildCustomMatch(raw, template, code) {
         number: cleanConfigText(number, "", 3),
         position: cleanConfigText(position, "", 10),
         checkedIn: Boolean(checkedIn),
-        accent: accents[index % accents.length]
+        accent: ACCENTS[index % ACCENTS.length]
       };
     });
   }
   return result;
 }
 
-const requestedCode = (pathCode || fallback.code).toLowerCase();
-const selectedBase = MATCHES[requestedCode] || fallback;
-const customConfig = decodeUniLinkData(params.get("d"));
-let match = JSON.parse(JSON.stringify(selectedBase));
-if (customConfig) {
-  const customCode = pathCode ? pathCode.toLowerCase() : codeForTitle(`${cleanConfigText(customConfig.home, selectedBase.home, 18)} vs ${cleanConfigText(customConfig.away, selectedBase.away, 18)}`);
-  match = buildCustomMatch(customConfig, selectedBase, customCode);
-} else if (pathCode) {
-  match.code = requestedCode;
+/* ── Link resolution ─────────────────────────────────────── */
+
+function prepareMatch() {
+  const rawPath = window.location.pathname;
+  const cleanPath = rawPath.replace(/index\.html$/i, "");
+  const linkMatch = cleanPath.match(/\/u\/([a-zA-Z0-9]+)\/?$/);
+  const linkCode = linkMatch ? linkMatch[1] : null;
+
+  let relative = rawPath;
+  if (basePath !== "/" && relative.startsWith(basePath)) relative = relative.slice(basePath.length);
+  relative = relative.replace(/^\/+/, "");
+  const isRoot = relative === "" || /^index\.html$/i.test(relative);
+
+  const decoded = decodeUniLinkData(params.get("d"));
+  const hasCustom = Boolean(decoded) && Boolean(
+    cleanConfigText(decoded.title, "", 1) ||
+    cleanConfigText(decoded.home, "", 1) ||
+    cleanConfigText(decoded.away, "", 1)
+  );
+  const custom = hasCustom ? decoded : null;
+
+  if (!linkCode && !isRoot) {
+    linkUnavailable = true;
+    return;
+  }
+
+  if (linkCode) {
+    const known = MATCHES[linkCode.toLowerCase()] || null;
+    if (custom) {
+      match = buildCustomMatch(custom, known || fallback, linkCode.toLowerCase());
+    } else if (known) {
+      match = JSON.parse(JSON.stringify(known));
+      match.code = linkCode.toLowerCase();
+    } else {
+      linkUnavailable = true;
+      return;
+    }
+  } else if (custom) {
+    const customCode = codeForTitle(
+      `${cleanConfigText(custom.home, fallback.home, 18)} vs ${cleanConfigText(custom.away, fallback.away, 18)}`
+    );
+    match = buildCustomMatch(custom, fallback, customCode);
+  } else {
+    match = JSON.parse(JSON.stringify(fallback));
+  }
+
+  prepareRosterIds(match.roster);
 }
 
-let currentStage = STAGE_ALIASES[(params.get("stage") || "checkin").toLowerCase()] || "checkin";
-let toastTimer = null;
+/* ── Shared rendering helpers ─────────────────────────────── */
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -216,7 +272,7 @@ function escapeHTML(value) {
 }
 
 function hexToRgba(hex, alpha) {
-  const n = parseInt(hex.replace("#", ""), 16);
+  const n = parseInt(String(hex).replace("#", ""), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
@@ -228,8 +284,6 @@ function showToast(message) {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 2300);
 }
-
-/* ── Bind match text ─────────────────────────────────────── */
 
 function bindMatchText() {
   const values = {
@@ -255,7 +309,237 @@ function bindMatchText() {
   document.title = `${match.title} · XbotGo UniLink`;
 }
 
-/* ── Check-in ───────────────────────────────────────────── */
+/* ── Local mock state ─────────────────────────────────────── */
+
+function createEmptyState() {
+  return { addedPlayers: [], checkedIn: {}, registrations: {}, lastReceipt: null, session: null };
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function slug(value) {
+  return String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+}
+
+function normNumber(value) {
+  return String(value ?? "").trim().replace(/^0+(?=\d)/, "");
+}
+
+function sameIdentity(a, b) {
+  return Boolean(a && b) && slug(a.name) === slug(b.name) && normNumber(a.number) === normNumber(b.number);
+}
+
+function validAccent(value) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? value : ACCENTS[0];
+}
+
+function prepareRosterIds(roster) {
+  const used = new Set();
+  roster.forEach((player) => {
+    const base = `p:${slug(player.name) || "player"}:${slug(player.number) || "0"}`;
+    let id = base;
+    let suffix = 2;
+    while (used.has(id)) { id = `${base}:${suffix}`; suffix += 1; }
+    used.add(id);
+    player.id = id;
+    player.accent = validAccent(player.accent);
+  });
+}
+
+function loadState() {
+  storageKey = `${STORAGE_PREFIX}${match.code || "demo"}`;
+  state = createEmptyState();
+  let raw = null;
+  try {
+    raw = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+  } catch (error) {
+    raw = null;
+  }
+  if (!isRecord(raw)) return;
+
+  if (Array.isArray(raw.addedPlayers)) {
+    state.addedPlayers = raw.addedPlayers
+      .filter(isRecord)
+      .map((entry) => ({
+        id: typeof entry.id === "string" ? entry.id : "",
+        name: typeof entry.name === "string" ? entry.name.slice(0, 24) : "",
+        number: typeof entry.number === "string" ? entry.number.slice(0, 3) : "",
+        position: typeof entry.position === "string" ? entry.position.slice(0, 10) : "",
+        accent: validAccent(entry.accent)
+      }))
+      .filter((entry) => entry.id && entry.name);
+  }
+
+  if (isRecord(raw.checkedIn)) {
+    Object.keys(raw.checkedIn).forEach((id) => {
+      if (raw.checkedIn[id]) state.checkedIn[id] = true;
+    });
+  }
+
+  if (isRecord(raw.registrations)) {
+    Object.keys(raw.registrations).forEach((key) => {
+      const registration = raw.registrations[key];
+      if (!isRecord(registration) || typeof registration.masked !== "string" || !registration.masked) return;
+      state.registrations[key] = {
+        playerId: typeof registration.playerId === "string" ? registration.playerId : key,
+        name: typeof registration.name === "string" ? registration.name : "",
+        number: typeof registration.number === "string" ? registration.number : "",
+        position: typeof registration.position === "string" ? registration.position : "",
+        channel: registration.channel === "phone" ? "phone" : "email",
+        contact: typeof registration.contact === "string" ? registration.contact : "",
+        masked: registration.masked,
+        registeredAt: typeof registration.registeredAt === "string" ? registration.registeredAt : "",
+        updatedAt: typeof registration.updatedAt === "string" ? registration.updatedAt : null
+      };
+    });
+  }
+
+  if (typeof raw.lastReceipt === "string" && state.registrations[raw.lastReceipt]) {
+    state.lastReceipt = raw.lastReceipt;
+  }
+
+  if (isRecord(raw.session) && typeof raw.session.masked === "string" && raw.session.masked) {
+    state.session = {
+      channel: raw.session.channel === "phone" ? "phone" : "email",
+      masked: raw.session.masked,
+      verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : ""
+    };
+  }
+}
+
+function saveState() {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify({ version: 1, ...state }));
+  } catch (error) {
+    /* localStorage can be unavailable (private mode / file://); keep working in memory. */
+  }
+}
+
+function findPlayerById(playerId) {
+  return match.roster.find((player) => player.id === playerId) || null;
+}
+
+function applyStoredState() {
+  state.addedPlayers.forEach((entry) => {
+    if (match.roster.some((player) => player.id === entry.id)) return;
+    if (match.roster.some((player) => sameIdentity(player, entry))) return;
+    match.roster.push({
+      id: entry.id,
+      name: entry.name,
+      number: entry.number,
+      position: entry.position,
+      checkedIn: false,
+      accent: entry.accent
+    });
+  });
+
+  Object.keys(state.checkedIn).forEach((id) => {
+    const player = findPlayerById(id);
+    if (player) player.checkedIn = true;
+  });
+
+  let normalized = false;
+  Object.keys(state.registrations).forEach((key) => {
+    const registration = state.registrations[key];
+    const player = findPlayerById(registration.playerId) || match.roster.find((item) => sameIdentity(item, registration));
+    if (!player) return;
+    player.checkedIn = true;
+    state.checkedIn[player.id] = true;
+    if (registration.playerId !== player.id || key !== player.id) {
+      registration.playerId = player.id;
+      state.registrations[player.id] = registration;
+      if (key !== player.id) delete state.registrations[key];
+      if (state.lastReceipt === key) state.lastReceipt = player.id;
+      normalized = true;
+    }
+  });
+
+  if (state.lastReceipt && !state.registrations[state.lastReceipt]) state.lastReceipt = null;
+  if (normalized) saveState();
+}
+
+/* ── Contact helpers ──────────────────────────────────────── */
+
+function maskContact(contact, channel) {
+  const value = String(contact || "");
+  if (channel === "email") {
+    const at = value.lastIndexOf("@");
+    if (at < 0) return "•••";
+    const local = value.slice(0, at);
+    const domain = value.slice(at + 1);
+    const keep = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+    return `${keep}***@${domain}`;
+  }
+  const digits = value.replace(/\D/g, "");
+  return `••• ••• ${digits.slice(-4) || "••••"}`;
+}
+
+function parseContact(raw, options = {}) {
+  const value = String(raw ?? "").trim();
+  if (!value) {
+    return { ok: false, error: options.empty || "Add your email or phone to check in." };
+  }
+  if (value.includes("@")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+      return { ok: false, channel: "email", error: "Enter a valid email address, e.g. name@email.com." };
+    }
+    const normalized = value.toLowerCase();
+    return { ok: true, channel: "email", value: normalized, masked: maskContact(normalized, "email") };
+  }
+  if (/^[+\d][\d\s().-]*$/.test(value)) {
+    if (!value.startsWith("+")) {
+      return { ok: false, channel: "phone", error: "Include your country code, e.g. +1 415 555 0192." };
+    }
+    const digits = value.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) {
+      return { ok: false, channel: "phone", error: "Enter a valid phone number with country code." };
+    }
+    const normalized = `+${digits}`;
+    return { ok: true, channel: "phone", value: normalized, masked: maskContact(normalized, "phone") };
+  }
+  return { ok: false, error: "Enter a valid email or a phone number with country code." };
+}
+
+function setFieldError(input, errorNode, message) {
+  if (errorNode) {
+    errorNode.textContent = message || "";
+    errorNode.hidden = !message;
+  }
+  if (input) {
+    if (message) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+    const field = input.closest(".field, .consent-row");
+    if (field) field.classList.toggle("has-error", Boolean(message));
+  }
+}
+
+function clearContactError() {
+  setFieldError($("#contactInput"), $("#contactError"), "");
+}
+
+function clearCheckinErrors() {
+  setFieldError($("#newPlayerName"), $("#nameError"), "");
+  setFieldError($("#newPlayerNumber"), $("#numberError"), "");
+  setFieldError($("#contactInput"), $("#contactError"), "");
+  setFieldError($("#consentCheck"), $("#consentError"), "");
+}
+
+function clearOtpContactError() {
+  setFieldError($("#otpContact"), $("#otpContactError"), "");
+}
+
+function clearOtpCodeError() {
+  setFieldError($("#otpCode"), $("#otpCodeError"), "");
+}
+
+function clearOtpErrors() {
+  clearOtpContactError();
+  clearOtpCodeError();
+}
+
+/* ── Check-in ─────────────────────────────────────────────── */
 
 function updateCheckinSummary() {
   const total = match.roster.length;
@@ -271,8 +555,6 @@ function updateCheckinSummary() {
       : `${checked} of ${total} checked in`;
   const progress = $("#progressFill");
   if (progress) progress.style.width = `${total ? (checked / total) * 100 : 0}%`;
-  const rosterCount = $("#rosterCount");
-  if (rosterCount) rosterCount.textContent = String(total);
 }
 
 function renderRoster() {
@@ -287,16 +569,25 @@ function renderRoster() {
     updateCheckinSummary();
     return;
   }
-  list.innerHTML = match.roster.map((player, index) => {
+  list.innerHTML = match.roster.map((player) => {
+    const accent = validAccent(player.accent);
     const initials = player.name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
-    const sub = [`#${player.number}`, player.position].filter(Boolean).join(" · ");
+    const sub = [player.number ? `#${player.number}` : "", player.position].filter(Boolean).join(" · ");
+    const isSelected = formMode === "player" && formPlayerId === player.id && !player.checkedIn;
     const status = player.checkedIn
       ? `<span class="status"><svg class="ico"><use href="#i-check"></use></svg> Checked in</span>`
-      : `<span class="status"><svg class="ico"><use href="#i-plus"></use></svg> Check in</span>`;
+      : isSelected
+        ? `<span class="status"><svg class="ico"><use href="#i-arrow"></use></svg> Selected</span>`
+        : `<span class="status"><svg class="ico"><use href="#i-plus"></use></svg> Check in</span>`;
+    const aria = player.checkedIn
+      ? `${player.name}, ${sub} — checked in`
+      : isSelected
+        ? `${player.name}, ${sub} — selected. Add your contact below.`
+        : `${player.name}, ${sub} — not checked in. Tap to check in.`;
     return `
-      <button class="player-row ${player.checkedIn ? "is-in" : "is-out"}" type="button" data-player-index="${index}"
-              aria-label="${escapeHTML(player.name)}, ${escapeHTML(sub)} — ${player.checkedIn ? "checked in" : "not checked in. Tap to check in."}">
-        <span class="avatar" style="background:${hexToRgba(player.accent, 0.17)};border:1px solid ${hexToRgba(player.accent, 0.32)};color:${player.accent}">${escapeHTML(initials)}</span>
+      <button class="player-row ${player.checkedIn ? "is-in" : "is-out"}${isSelected ? " is-selected" : ""}" type="button" data-player-id="${escapeHTML(player.id)}"
+              aria-label="${escapeHTML(aria)}"${player.checkedIn ? ' aria-disabled="true"' : ""}>
+        <span class="avatar" style="background:${hexToRgba(accent, 0.17)};border:1px solid ${hexToRgba(accent, 0.32)};color:${accent}">${escapeHTML(initials)}</span>
         <span class="player-info">
           <span class="player-name">${escapeHTML(player.name)}</span>
           <span class="player-sub">${escapeHTML(sub)}</span>
@@ -307,23 +598,335 @@ function renderRoster() {
   updateCheckinSummary();
 }
 
-function openNewPlayerForm() {
+function currentFormPlayer() {
+  return formPlayerId ? findPlayerById(formPlayerId) : null;
+}
+
+function openCheckinForm() {
   const form = $("#newPlayerForm");
   const button = $("#addPlayerBtn");
   if (!form || !button) return;
   form.hidden = false;
   button.hidden = true;
+}
+
+function syncCheckinForm() {
+  const form = $("#newPlayerForm");
+  if (!form) return;
+  if (formMode !== "new" && !currentFormPlayer()) {
+    formMode = "new";
+    formPlayerId = null;
+  }
+  const player = currentFormPlayer();
+  const isNew = formMode === "new";
+  form.dataset.formMode = formMode;
+
+  $$("#identityGrid input, #newPlayerPosition").forEach((field) => { field.disabled = !isNew; });
+
+  const cancelButton = $("#cancelAddBtn");
+  const changeButton = $("#changePlayerBtn");
+  if (cancelButton) cancelButton.hidden = !isNew;
+  if (changeButton) {
+    changeButton.hidden = isNew;
+    changeButton.textContent = formMode === "update" ? "Cancel" : "Change player";
+  }
+
+  const overline = $("#formOverline");
+  const title = $("#formTitle");
+  const hint = $("#formModeHint");
+  const submit = $("#checkinSubmit");
+  const contactInput = $("#contactInput");
+
+  if (player && formMode === "player") {
+    const label = `${player.name}${player.number ? ` #${player.number}` : ""}`;
+    if (overline) overline.textContent = "Player check-in";
+    if (title) title.textContent = `Checking in as ${label}`;
+    if (hint) {
+      hint.textContent = "We’ll use this player’s roster details. Just add one contact and agree to check in.";
+      hint.hidden = false;
+    }
+    if (submit) submit.textContent = "Agree and check in";
+    if (contactInput) contactInput.placeholder = "Email or +1 555 0192";
+  } else if (player && formMode === "update") {
+    const label = `${player.name}${player.number ? ` #${player.number}` : ""}`;
+    if (overline) overline.textContent = "Contact update";
+    if (title) title.textContent = `Change contact for ${label}`;
+    if (hint) {
+      hint.textContent = "Your check-in stays confirmed. Enter a new contact to replace the one on file.";
+      hint.hidden = false;
+    }
+    if (submit) submit.textContent = "Save new contact";
+    if (contactInput) contactInput.placeholder = "New email or +1 555 0192";
+  } else {
+    if (overline) overline.textContent = "New player";
+    if (title) title.textContent = "Add your details";
+    if (hint) { hint.textContent = ""; hint.hidden = true; }
+    if (submit) submit.textContent = "Agree and check in";
+    if (contactInput) contactInput.placeholder = "Email or +1 555 0192";
+  }
+
+  renderRoster();
+}
+
+function renderReceipt() {
+  const card = $("#checkinReceipt");
+  if (!card) return;
+  const registration = state.lastReceipt ? state.registrations[state.lastReceipt] : null;
+  if (!registration) {
+    card.hidden = true;
+    return;
+  }
+  const player = findPlayerById(registration.playerId) ||
+    match.roster.find((item) => sameIdentity(item, registration)) || null;
+  if (!player) {
+    card.hidden = true;
+    return;
+  }
+  const label = [`${player.name}${player.number ? ` #${player.number}` : ""}`, player.position].filter(Boolean).join(" · ");
+  const playerNode = $("#receiptPlayer");
+  const contactNode = $("#receiptContact");
+  if (playerNode) playerNode.textContent = label;
+  if (contactNode) contactNode.textContent = registration.masked;
+  card.dataset.playerId = player.id;
+  card.hidden = false;
+}
+
+function selectRosterPlayer(playerId) {
+  const player = findPlayerById(playerId);
+  if (!player) return;
+  if (player.checkedIn) {
+    showToast(`${player.name}${player.number ? ` #${player.number}` : ""} is already checked in`);
+    if (state.registrations[player.id]) {
+      if (formMode !== "new") {
+        formMode = "new";
+        formPlayerId = null;
+        clearCheckinErrors();
+        syncCheckinForm();
+      }
+      state.lastReceipt = player.id;
+      saveState();
+      renderReceipt();
+      window.setTimeout(() => {
+        $("#checkinReceipt")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    }
+    return;
+  }
+  formMode = "player";
+  formPlayerId = playerId;
+  clearCheckinErrors();
+  openCheckinForm();
+  syncCheckinForm();
+  const form = $("#newPlayerForm");
+  form?.scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => $("#contactInput")?.focus({ preventScroll: true }), 240);
+}
+
+function openNewPlayerForm() {
+  const form = $("#newPlayerForm");
+  const button = $("#addPlayerBtn");
+  if (!form || !button) return;
+  formMode = "new";
+  formPlayerId = null;
+  clearCheckinErrors();
+  form.hidden = false;
+  button.hidden = true;
+  syncCheckinForm();
   form.scrollIntoView({ behavior: "smooth", block: "center" });
-  window.setTimeout(() => form.querySelector('input[name="name"]')?.focus(), 240);
+  window.setTimeout(() => $("#newPlayerName")?.focus({ preventScroll: true }), 240);
+}
+
+function returnToNewPlayerMode() {
+  formMode = "new";
+  formPlayerId = null;
+  clearCheckinErrors();
+  syncCheckinForm();
+  const form = $("#newPlayerForm");
+  form?.scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => $("#newPlayerName")?.focus({ preventScroll: true }), 240);
 }
 
 function closeNewPlayerForm() {
   const form = $("#newPlayerForm");
   const button = $("#addPlayerBtn");
   if (!form || !button) return;
+  formMode = "new";
+  formPlayerId = null;
+  form.reset();
+  clearCheckinErrors();
+  syncCheckinForm();
   form.hidden = true;
   button.hidden = false;
-  form.reset();
+}
+
+function handleCancelAdd() {
+  if (formMode === "new") closeNewPlayerForm();
+  else returnToNewPlayerMode();
+}
+
+function applyRegistration(player, contact, updating) {
+  const now = new Date().toISOString();
+  const previous = state.registrations[player.id];
+  state.registrations[player.id] = {
+    playerId: player.id,
+    name: player.name,
+    number: player.number,
+    position: player.position,
+    channel: contact.channel,
+    contact: contact.value,
+    masked: contact.masked,
+    registeredAt: previous?.registeredAt || now,
+    updatedAt: updating ? now : (previous?.updatedAt || null)
+  };
+  player.checkedIn = true;
+  state.checkedIn[player.id] = true;
+  state.lastReceipt = player.id;
+  saveState();
+
+  checkinLockUntil = Date.now() + 400;
+  formMode = "new";
+  formPlayerId = null;
+  const form = $("#newPlayerForm");
+  if (form) form.reset();
+  clearCheckinErrors();
+  syncCheckinForm();
+  renderReceipt();
+  window.setTimeout(() => {
+    $("#checkinReceipt")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 80);
+}
+
+function handleCheckinSubmit(event) {
+  event.preventDefault();
+  if (Date.now() < checkinLockUntil) return;
+  clearCheckinErrors();
+
+  const mode = formMode;
+  const target = currentFormPlayer();
+  let firstInvalid = null;
+  let hasError = false;
+
+  let newName = "";
+  let newNumber = "";
+  let newPosition = "MID";
+
+  if (mode === "new") {
+    newName = String($("#newPlayerName")?.value || "").trim();
+    newNumber = String($("#newPlayerNumber")?.value || "").trim();
+    newPosition = String($("#newPlayerPosition")?.value || "MID");
+    if (!newName) {
+      setFieldError($("#newPlayerName"), $("#nameError"), "Enter your name.");
+      hasError = true;
+      firstInvalid = firstInvalid || $("#newPlayerName");
+    }
+    if (!newNumber) {
+      setFieldError($("#newPlayerNumber"), $("#numberError"), "Enter your jersey number.");
+      hasError = true;
+      firstInvalid = firstInvalid || $("#newPlayerNumber");
+    }
+  }
+
+  const contactInput = $("#contactInput");
+  const contact = parseContact(contactInput?.value || "");
+  if (!contact.ok) {
+    setFieldError(contactInput, $("#contactError"), contact.error);
+    hasError = true;
+    firstInvalid = firstInvalid || contactInput;
+  }
+
+  const consent = $("#consentCheck");
+  if (!consent?.checked) {
+    setFieldError(consent, $("#consentError"), "Please agree to the Privacy Policy and Terms to check in.");
+    hasError = true;
+    firstInvalid = firstInvalid || consent;
+  }
+
+  if (hasError) {
+    firstInvalid?.focus();
+    if (!contact.ok && contact.error) showToast(contact.error);
+    else if (consent && !consent.checked) showToast("Agree to the terms to check in");
+    return;
+  }
+
+  if (mode === "update") {
+    if (!target) {
+      showToast("We couldn't find that registration");
+      return;
+    }
+    applyRegistration(target, contact, true);
+    showToast(`Contact updated for ${target.name}`);
+    return;
+  }
+
+  if (mode === "player") {
+    if (!target) {
+      showToast("That player is no longer on the list");
+      return;
+    }
+    if (target.checkedIn) {
+      showToast(`${target.name}${target.number ? ` #${target.number}` : ""} is already checked in`);
+      return;
+    }
+    applyRegistration(target, contact, false);
+    showToast(`${target.name} is checked in`);
+    return;
+  }
+
+  const duplicate = match.roster.find((player) => sameIdentity(player, { name: newName, number: newNumber }));
+  if (duplicate) {
+    if (duplicate.checkedIn) {
+      showToast(`${duplicate.name}${duplicate.number ? ` #${duplicate.number}` : ""} is already checked in`);
+      const registration = state.registrations[duplicate.id];
+      if (registration) {
+        state.lastReceipt = duplicate.id;
+        saveState();
+        renderReceipt();
+      }
+      return;
+    }
+    applyRegistration(duplicate, contact, false);
+    showToast(`${duplicate.name} is checked in`);
+    return;
+  }
+
+  const newPlayer = {
+    id: `add-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name: newName,
+    number: newNumber,
+    position: newPosition,
+    checkedIn: true,
+    accent: ACCENTS[match.roster.length % ACCENTS.length]
+  };
+  match.roster.push(newPlayer);
+  state.addedPlayers.push({
+    id: newPlayer.id,
+    name: newPlayer.name,
+    number: newPlayer.number,
+    position: newPlayer.position,
+    accent: newPlayer.accent
+  });
+  applyRegistration(newPlayer, contact, false);
+  showToast(`${newName} is checked in`);
+}
+
+function startContactUpdate(playerId) {
+  const player = findPlayerById(playerId);
+  const registration = player ? state.registrations[player.id] : null;
+  if (!player || !registration) {
+    showToast("We couldn't find that registration");
+    return;
+  }
+  formMode = "update";
+  formPlayerId = player.id;
+  clearCheckinErrors();
+  const consent = $("#consentCheck");
+  if (consent) consent.checked = false;
+  const contactInput = $("#contactInput");
+  if (contactInput) contactInput.value = "";
+  openCheckinForm();
+  syncCheckinForm();
+  $("#newPlayerForm")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => $("#contactInput")?.focus({ preventScroll: true }), 240);
 }
 
 /* ── Live ────────────────────────────────────────────────── */
@@ -354,7 +957,7 @@ function renderLiveStats() {
     </div>`).join("");
 }
 
-/* ── Post-game ───────────────────────────────────────────── */
+/* ── Post-game content (rendered, but hidden while signed out) ── */
 
 function renderClips() {
   const list = $("#clipList");
@@ -394,6 +997,169 @@ function renderStats() {
     </div>`).join("");
 }
 
+/* ── Recap gate: mock OTP sign-in ─────────────────────────── */
+
+function generateOtpCode() {
+  const buffer = new Uint32Array(1);
+  if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buffer);
+  else buffer[0] = Math.floor(Math.random() * 0xffffffff);
+  return String(100000 + (buffer[0] % 900000));
+}
+
+function renderOtpStep(focus = false) {
+  const sent = Boolean(pendingOtp);
+  const contactStep = $("#otpContactStep");
+  const codeStep = $("#otpCodeStep");
+  if (contactStep) contactStep.hidden = sent;
+  if (codeStep) codeStep.hidden = !sent;
+
+  const maskedNode = $("#otpMaskedChannel");
+  const mockCodeNode = $("#otpMockCode");
+  const codeInput = $("#otpCode");
+  if (sent && pendingOtp) {
+    if (maskedNode) maskedNode.textContent = pendingOtp.masked;
+    if (mockCodeNode) mockCodeNode.textContent = pendingOtp.code;
+  } else {
+    if (maskedNode) maskedNode.textContent = "";
+    if (mockCodeNode) mockCodeNode.textContent = "";
+    if (codeInput) codeInput.value = "";
+  }
+
+  if (focus) {
+    window.setTimeout(() => {
+      (sent ? $("#otpCode") : $("#otpContact"))?.focus({ preventScroll: true });
+    }, 30);
+  }
+}
+
+function applyRecapAuth() {
+  const session = state.session;
+  const authed = Boolean(session && session.masked);
+  const panel = $(".stage-postgame");
+  if (panel) panel.dataset.recapAuth = authed ? "authed" : "guest";
+
+  const gate = $("#recapGate");
+  const full = $("#recapFull");
+  if (gate) gate.hidden = authed;
+  if (full) full.hidden = !authed;
+
+  const heroMeta = $(".stage-postgame .hero-meta");
+  if (heroMeta) heroMeta.hidden = !authed;
+  const shareButton = $(".stage-postgame .recap-share");
+  if (shareButton) shareButton.hidden = !authed;
+
+  const channel = $("#recapSessionChannel");
+  if (channel) channel.textContent = authed ? session.masked : "";
+}
+
+function sendOtpForContact() {
+  clearOtpContactError();
+  const input = $("#otpContact");
+  const contact = parseContact(input?.value || "", { empty: "Enter your email or phone to get a code." });
+  if (!contact.ok) {
+    setFieldError(input, $("#otpContactError"), contact.error);
+    input?.focus();
+    return;
+  }
+  pendingOtp = {
+    channel: contact.channel,
+    contact: contact.value,
+    raw: String(input?.value || "").trim(),
+    masked: contact.masked,
+    code: generateOtpCode()
+  };
+  if (input) input.value = "";
+  clearOtpErrors();
+  otpSendLockUntil = Date.now() + 180;
+  renderOtpStep(true);
+  showToast(`Code sent to ${contact.masked}`);
+}
+
+function verifyOtpCode() {
+  if (!pendingOtp) {
+    renderOtpStep(true);
+    return;
+  }
+  clearOtpCodeError();
+  const input = $("#otpCode");
+  const entered = String(input?.value || "").replace(/\D/g, "");
+  if (entered.length !== 6) {
+    setFieldError(input, $("#otpCodeError"), "Enter the 6-digit code.");
+    input?.focus();
+    return;
+  }
+  if (entered !== pendingOtp.code) {
+    setFieldError(input, $("#otpCodeError"), "That code isn’t right. Use the mock code shown above.");
+    input?.focus();
+    input?.select?.();
+    return;
+  }
+  state.session = {
+    channel: pendingOtp.channel,
+    masked: pendingOtp.masked,
+    verifiedAt: new Date().toISOString()
+  };
+  pendingOtp = null;
+  saveState();
+  renderOtpStep(false);
+  applyRecapAuth();
+  $("#otpForm")?.reset();
+  showToast("Verified — recap unlocked");
+  window.setTimeout(() => $("#recapFull")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+}
+
+function handleOtpSubmit(event) {
+  event.preventDefault();
+  if (state.session) return;
+  if (pendingOtp) {
+    if (Date.now() < otpSendLockUntil) return;
+    verifyOtpCode();
+  } else {
+    sendOtpForContact();
+  }
+}
+
+function handleOtpResend() {
+  if (!pendingOtp) return;
+  pendingOtp.code = generateOtpCode();
+  const input = $("#otpCode");
+  if (input) input.value = "";
+  clearOtpCodeError();
+  renderOtpStep(false);
+  input?.focus();
+  showToast("New code sent");
+}
+
+function handleOtpChangeContact() {
+  if (!pendingOtp) return;
+  const previous = pendingOtp.raw || pendingOtp.contact || "";
+  pendingOtp = null;
+  renderOtpStep(false);
+  clearOtpErrors();
+  const input = $("#otpContact");
+  if (input) {
+    input.value = previous;
+    input.focus();
+  }
+  showToast("Enter a different contact");
+}
+
+function resetOtpGate() {
+  pendingOtp = null;
+  clearOtpErrors();
+  $("#otpForm")?.reset();
+  renderOtpStep(false);
+}
+
+function signOutRecap() {
+  state.session = null;
+  saveState();
+  resetOtpGate();
+  applyRecapAuth();
+  showToast("Signed out");
+  window.setTimeout(() => $("#recapGate")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+}
+
 /* ── Stage switching ─────────────────────────────────────── */
 
 function updateStageUI(stage) {
@@ -426,27 +1192,31 @@ function updateStageUI(stage) {
   syncLiveState();
 }
 
+function prepareCheckinStage() {
+  if (formMode !== "new" || formPlayerId) {
+    formMode = "new";
+    formPlayerId = null;
+    clearCheckinErrors();
+    syncCheckinForm();
+  }
+  openCheckinForm();
+}
+
 function setStage(stage, updateHistory = true) {
   if (!STAGES.includes(stage)) return;
+  const previousStage = currentStage;
   currentStage = stage;
   updateStageUI(stage);
-  openNewPlayerFormForCheckin();
+  if (stage === "checkin") {
+    if (previousStage !== "checkin") prepareCheckinStage();
+    else openCheckinForm();
+  }
 
   if (updateHistory) {
     const url = new URL(window.location.href);
     if (stage === "checkin") url.searchParams.delete("stage");
     else url.searchParams.set("stage", stage);
     window.history.replaceState({}, "", url);
-  }
-}
-
-function openNewPlayerFormForCheckin() {
-  if (currentStage !== "checkin") return;
-  const form = $("#newPlayerForm");
-  const button = $("#addPlayerBtn");
-  if (form?.hidden) {
-    form.hidden = false;
-    if (button) button.hidden = true;
   }
 }
 
@@ -496,7 +1266,7 @@ function closeClip() {
 /* ── Copy ────────────────────────────────────────────────── */
 
 async function copyUniLink() {
-  const preview = new URL(`${window.location.origin}${basePath}u/${match.code}`);
+  const preview = new URL(`${window.location.origin}${basePath}u/${match.code}/`);
   if (params.get("d")) preview.searchParams.set("d", params.get("d"));
   if (currentStage !== "checkin") preview.searchParams.set("stage", currentStage);
   const fallbackURL = `https://xbotgo.com/u/${match.code}`;
@@ -533,58 +1303,36 @@ function wireEvents() {
   $("#rosterList")?.addEventListener("click", (event) => {
     const row = event.target.closest(".player-row");
     if (!row) return;
-    const player = match.roster[Number(row.dataset.playerIndex)];
-    if (!player) return;
-    if (player.checkedIn) {
-      showToast(`${player.name} is already checked in`);
-      return;
-    }
-    player.checkedIn = true;
-    renderRoster();
-    showToast(`${player.name} is checked in · ${match.roster.filter((item) => item.checkedIn).length} of ${match.roster.length}`);
+    selectRosterPlayer(row.dataset.playerId);
   });
 
   $("#addPlayerBtn")?.addEventListener("click", openNewPlayerForm);
-  $("#cancelAddBtn")?.addEventListener("click", closeNewPlayerForm);
+  $("#cancelAddBtn")?.addEventListener("click", handleCancelAdd);
+  $("#changePlayerBtn")?.addEventListener("click", returnToNewPlayerMode);
 
-  $("#newPlayerForm")?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const name = String(data.get("name") || "").trim();
-    const number = String(data.get("number") || "").trim();
-    const position = String(data.get("position") || "MID");
-    const contact = String(data.get("contact") || "").trim();
-    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
-    const isPhone = /^\+?[\d][\d\s().-]{5,}$/.test(contact);
-    if (!name || !number) {
-      showToast("Add your name and jersey number");
-      return;
-    }
-    if (!contact) {
-      showToast("Add your email or phone to check in");
-      form.querySelector('input[name="contact"]')?.focus();
-      return;
-    }
-    if (!isEmail && !isPhone) {
-      showToast("Enter a valid email or phone number");
-      form.querySelector('input[name="contact"]')?.focus();
-      return;
-    }
-    const accents = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
-    match.roster.push({
-      name,
-      number,
-      position,
-      contact,
-      checkedIn: true,
-      accent: accents[match.roster.length % accents.length]
-    });
-    renderRoster();
-    closeNewPlayerForm();
-    showToast(`${name} is checked in`);
-    window.setTimeout(() => $("#checkinHead")?.scrollIntoView({ behavior: "smooth", block: "center" }), 40);
+  $("#newPlayerForm")?.addEventListener("submit", handleCheckinSubmit);
+  $("#newPlayerForm")?.addEventListener("input", () => { checkinLockUntil = 0; });
+
+  $("#newPlayerName")?.addEventListener("input", () => setFieldError($("#newPlayerName"), $("#nameError"), ""));
+  $("#newPlayerNumber")?.addEventListener("input", () => setFieldError($("#newPlayerNumber"), $("#numberError"), ""));
+  $("#contactInput")?.addEventListener("input", clearContactError);
+  $("#consentCheck")?.addEventListener("change", () => setFieldError($("#consentCheck"), $("#consentError"), ""));
+
+  $("#receiptChangeContact")?.addEventListener("click", () => {
+    const card = $("#checkinReceipt");
+    if (card?.dataset.playerId) startContactUpdate(card.dataset.playerId);
   });
+  $("#receiptAddAnother")?.addEventListener("click", openNewPlayerForm);
+
+  $("#otpForm")?.addEventListener("submit", handleOtpSubmit);
+  $("#otpResendBtn")?.addEventListener("click", handleOtpResend);
+  $("#otpChangeBtn")?.addEventListener("click", handleOtpChangeContact);
+  $("#otpContact")?.addEventListener("input", clearOtpContactError);
+  $("#otpCode")?.addEventListener("input", (event) => {
+    event.target.value = event.target.value.replace(/\D/g, "").slice(0, 6);
+    clearOtpCodeError();
+  });
+  $("#recapSignOut")?.addEventListener("click", signOutRecap);
 
   document.addEventListener("click", (event) => {
     const copyButton = event.target.closest("[data-copy]");
@@ -627,14 +1375,45 @@ function wireEvents() {
   });
 }
 
+/* ── Unavailable link ────────────────────────────────────── */
+
+function initUnavailable() {
+  body.dataset.linkState = "unavailable";
+  document.title = "Link unavailable · XbotGo UniLink";
+  $$("[data-stage-panel]").forEach((panel) => { panel.hidden = true; });
+  const unavailable = $("#linkUnavailable");
+  if (unavailable) unavailable.hidden = false;
+
+  const cleanPath = window.location.pathname.replace(/index\.html$/i, "");
+  const linkMatch = cleanPath.match(/\/u\/([a-zA-Z0-9]+)\/?$/);
+  if (linkMatch) {
+    $$('[data-bind="code"]').forEach((node) => { node.textContent = linkMatch[1].toLowerCase(); });
+  } else {
+    const browserUrl = $(".browser-url");
+    if (browserUrl) browserUrl.textContent = "xbotgo.com";
+  }
+}
+
 function init() {
+  prepareMatch();
+  if (linkUnavailable) {
+    initUnavailable();
+    return;
+  }
+
+  body.dataset.linkState = "available";
+  loadState();
+  applyStoredState();
   bindMatchText();
-  renderRoster();
+  syncCheckinForm();
   renderEvents();
   renderLiveStats();
   renderClips();
   renderInsights();
   renderStats();
+  renderReceipt();
+  renderOtpStep(false);
+  applyRecapAuth();
   wireEvents();
   setStage(currentStage, false);
   syncLiveState();

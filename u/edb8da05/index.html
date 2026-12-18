@@ -42,6 +42,7 @@
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13.5 2.8-7.3 10h5l-1 8.4 7.3-10h-5Z"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m0 0-5-5m5 5-5 5"/></symbol>
     <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m12 7.2 3 2.2-1.2 3.5h-3.6L9 9.4Zm0 11.2v-2.7m6.4-6.2-2.7.9M6.3 9.5l2.7.9m-.3 6.7 1.9-2.4m3.8 2.4-1.9-2.4"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m5 8.5 7 4.8 7-4.8"/></symbol>
   </svg>
 
   <header class="site-head">
@@ -79,7 +80,7 @@
             <span class="timeline-dot">01</span>
             <span class="timeline-copy">
               <span class="timeline-top"><strong>Check-in</strong><span>Before kickoff</span></span>
-              <span class="timeline-desc">Players claim their spot, jersey and position.</span>
+              <span class="timeline-desc">Players confirm their spot and add one contact.</span>
             </span>
           </div>
         </li>
@@ -183,7 +184,7 @@
                     <span class="count-pill" id="countPill">2 / 3</span>
                   </div>
                   <div class="progress" aria-hidden="true"><span id="progressFill" style="width:66.7%"></span></div>
-                  <p class="summary-note">Tap your name to check in, or add your details below.</p>
+                  <p class="summary-note">Tap your name and add one contact to check in — or add your details below.</p>
                 </div>
 
                 <div class="section-head">
@@ -192,36 +193,68 @@
                 </div>
                 <div class="roster-card" id="rosterList"></div>
 
+                <div class="checkin-receipt" id="checkinReceipt" hidden aria-live="polite">
+                  <div class="receipt-top">
+                    <span class="receipt-check"><svg class="ico"><use href="#i-check"></use></svg></span>
+                    <div>
+                      <div class="overline">Registration confirmed</div>
+                      <h3>You're checked in</h3>
+                    </div>
+                  </div>
+                  <p class="receipt-player" id="receiptPlayer"></p>
+                  <div class="receipt-channel">
+                    <span>Contact on file</span>
+                    <strong id="receiptContact"></strong>
+                  </div>
+                  <p class="receipt-note">Only you can see this on this device. Your contact is never shown on the public roster.</p>
+                  <div class="receipt-actions">
+                    <button class="receipt-btn" id="receiptChangeContact" type="button">Change contact</button>
+                    <button class="text-btn" id="receiptAddAnother" type="button">Add another player</button>
+                  </div>
+                </div>
+
                 <button class="add-player-btn" id="addPlayerBtn" type="button" hidden>
                   <span class="plus-circle"><svg class="ico"><use href="#i-plus"></use></svg></span>
                   Not on the list? Add your details
                   <svg class="ico arrow-ico"><use href="#i-arrow"></use></svg>
                 </button>
 
-                <form class="new-player-form" id="newPlayerForm">
+                <form class="new-player-form" id="newPlayerForm" data-form-mode="new" novalidate>
                   <div class="form-head">
                     <div>
-                      <div class="overline">New player</div>
-                      <h3>Add your details</h3>
+                      <div class="overline" id="formOverline">New player</div>
+                      <h3 id="formTitle">Add your details</h3>
                     </div>
                     <button class="text-btn" id="cancelAddBtn" type="button">Cancel</button>
+                    <button class="text-btn" id="changePlayerBtn" type="button" hidden>Change player</button>
                   </div>
-                  <div class="form-grid">
-                    <label class="field"><span>Name</span><input name="name" type="text" placeholder="e.g. Sam" autocomplete="given-name" required></label>
-                    <label class="field field-number"><span>Jersey #</span><input name="number" type="text" inputmode="numeric" maxlength="2" placeholder="12" required></label>
+                  <p class="form-mode-hint" id="formModeHint" hidden></p>
+                  <div class="form-grid" id="identityGrid">
+                    <label class="field"><span>Name</span><input name="name" id="newPlayerName" type="text" placeholder="e.g. Sam" autocomplete="given-name" required aria-describedby="nameError"><span class="field-error" id="nameError" role="alert" hidden></span></label>
+                    <label class="field field-number"><span>Jersey #</span><input name="number" id="newPlayerNumber" type="text" inputmode="numeric" maxlength="2" placeholder="12" required aria-describedby="numberError"><span class="field-error" id="numberError" role="alert" hidden></span></label>
                   </div>
-                  <div class="form-grid">
-                    <label class="field"><span>Position</span>
-                      <select name="position">
+                  <div class="form-grid" id="positionContactGrid">
+                    <label class="field" id="positionField"><span>Position</span>
+                      <select name="position" id="newPlayerPosition">
                         <option value="GK">Goalkeeper</option>
                         <option value="DEF">Defender</option>
                         <option value="MID" selected>Midfielder</option>
                         <option value="FWD">Forward</option>
                       </select>
                     </label>
-                    <label class="field"><span>Email or phone <span class="req" aria-hidden="true">*</span></span><input name="contact" type="text" inputmode="email" autocomplete="email" placeholder="name@email.com or phone" required></label>
+                    <label class="field" id="contactField"><span>Email or phone <span class="req" aria-hidden="true">*</span></span><input name="contact" id="contactInput" type="text" inputmode="email" autocomplete="email" placeholder="Email or +1 555 0192" required aria-describedby="contactError contactHint"><span class="field-error" id="contactError" role="alert" hidden></span></label>
                   </div>
-                  <button class="btn-primary" type="submit">Confirm check-in</button>
+                  <p class="field-hint" id="contactHint">Use one contact only: an email, or a phone number with country code.</p>
+                  <div class="consent-block">
+                    <p class="consent-disclosure">Checking in creates an XbotGo account or uses your existing one. If personal highlights are available, watch one clip free. Confirm it’s you, then choose whether to buy the rest.</p>
+                    <label class="consent-row">
+                      <input type="checkbox" id="consentCheck" name="consent" aria-describedby="consentError">
+                      <span class="consent-box" aria-hidden="true"><svg class="ico"><use href="#i-check"></use></svg></span>
+                      <span class="consent-copy">I agree to the <a href="https://xbotgo.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> and <a href="https://xbotgo.com/policies/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>.</span>
+                    </label>
+                    <p class="field-error consent-error" id="consentError" role="alert" hidden></p>
+                  </div>
+                  <button class="btn-primary" id="checkinSubmit" type="submit">Agree and check in</button>
                 </form>
 
                 <div class="next-card">
@@ -308,7 +341,7 @@
                 <div class="hero-shade"></div>
                 <div class="hero-top">
                   <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
-                  <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
+                  <button class="round-btn recap-share" type="button" data-copy aria-label="Copy UniLink" hidden><svg class="ico"><use href="#i-share"></use></svg></button>
                 </div>
                 <div class="hero-copy">
                   <span class="stage-kicker fulltime"><span class="dot"></span> Full time</span>
@@ -317,71 +350,137 @@
                     <span class="final-dash">–</span>
                     <div class="final-team right"><strong data-bind="awayScore"></strong><span data-bind="away"></span></div>
                   </div>
-                  <div class="hero-meta">
+                  <div class="hero-meta" hidden>
                     <span><svg class="ico"><use href="#i-clock"></use></svg><span data-bind="dateShort"></span></span>
                     <span><svg class="ico"><use href="#i-pin"></use></svg><span data-bind="venue"></span></span>
                   </div>
                 </div>
               </div>
 
-              <div class="page-body">
-                <div class="recap-heading">
-                  <div>
-                    <div class="overline">Post-match</div>
-                    <h2>Match recap</h2>
-                  </div>
-                  <span class="ready-pill"><span class="dot"></span> Ready to watch</span>
-                </div>
-                <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
-
-                <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
-                  <img src="assets/live-cover.jpg" alt="Match highlights">
-                  <span class="feature-shade"></span>
-                  <span class="feature-play"><svg class="ico"><use href="#i-play"></use></svg></span>
-                  <span class="feature-copy">
-                    <span>Match highlights · 1:30</span>
-                    <strong>Watch the match recap</strong>
-                  </span>
-                </button>
-
-                <div class="section-head">
-                  <h3>Top moments</h3>
-                  <span class="section-side" id="clipCount">3 clips</span>
-                </div>
-                <div class="clip-list" id="clipList"></div>
-
-                <div class="analysis-card">
-                  <div class="analysis-head">
-                    <div class="analysis-title">
-                      <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
+              <div class="recap-gate" id="recapGate">
+                <div class="page-body">
+                  <div class="gate-card">
+                    <div class="gate-head">
+                      <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
                       <div>
-                        <div class="overline">XbotGo AI</div>
-                        <h3>Match analysis</h3>
+                        <div class="overline">Members only</div>
+                        <h2>Sign in to continue</h2>
                       </div>
                     </div>
-                    <span class="ai-pill">AI recap</span>
+                    <p class="gate-lede">The full page for this match is reserved for verified visitors. Use the email or phone you checked in with.</p>
+                    <form class="otp-form" id="otpForm" novalidate>
+                      <div class="otp-step" id="otpContactStep">
+                        <label class="field" for="otpContact"><span>Email or phone</span>
+                          <input id="otpContact" name="otpContact" type="text" inputmode="email" autocomplete="email" placeholder="name@email.com or +1 415 555 0192" aria-describedby="otpContactHint otpContactError">
+                        </label>
+                        <p class="field-hint" id="otpContactHint">Use the email or phone you checked in with.</p>
+                        <p class="field-error" id="otpContactError" role="alert" hidden></p>
+                        <button class="btn-primary" id="otpSendBtn" type="submit">Send code</button>
+                      </div>
+                      <div class="otp-step" id="otpCodeStep" hidden>
+                        <div class="otp-sent-line">
+                          <span class="otp-sent-icon"><svg class="ico"><use href="#i-mail"></use></svg></span>
+                          <p>Code sent to <strong id="otpMaskedChannel"></strong></p>
+                        </div>
+                        <div class="mock-code" role="note">
+                          <p class="mock-code-line">Mock code: <strong id="otpMockCode">246810</strong></p>
+                          <p class="mock-code-note">Demo only — no real message is sent. Use the code shown here.</p>
+                        </div>
+                        <label class="field" for="otpCode"><span>6-digit code</span>
+                          <input id="otpCode" name="otpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-describedby="otpCodeError">
+                        </label>
+                        <p class="field-error" id="otpCodeError" role="alert" hidden></p>
+                        <button class="btn-primary" id="otpVerifyBtn" type="submit">Verify code</button>
+                        <div class="otp-links">
+                          <button class="text-btn" id="otpResendBtn" type="button">Resend</button>
+                          <span aria-hidden="true">·</span>
+                          <button class="text-btn" id="otpChangeBtn" type="button">Change contact</button>
+                        </div>
+                      </div>
+                    </form>
+                    <div class="gate-foot">
+                      <svg class="ico"><use href="#i-lock"></use></svg>
+                      <span>Only verified visitors can open this page. Your contact is never shown publicly.</span>
+                    </div>
                   </div>
-                  <ul class="insight-list" id="insightList"></ul>
-                  <div class="stat-legend">
-                    <span><i class="team-dot home"></i><span data-bind="home"></span></span>
-                    <span><i class="team-dot away"></i><span data-bind="away"></span></span>
-                  </div>
-                  <div class="stat-list" id="statList"></div>
                 </div>
+              </div>
 
-                <div class="recap-actions">
-                  <button class="btn-primary" type="button" data-copy>
-                    <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
+              <div class="recap-full" id="recapFull" hidden>
+                <div class="page-body">
+                  <div class="recap-session">
+                    <span><svg class="ico"><use href="#i-lock"></use></svg> Signed in as <strong id="recapSessionChannel"></strong></span>
+                    <button class="text-btn" id="recapSignOut" type="button">Sign out</button>
+                  </div>
+                  <div class="recap-heading">
+                    <div>
+                      <div class="overline">Post-match</div>
+                      <h2>Match recap</h2>
+                    </div>
+                    <span class="ready-pill"><span class="dot"></span> Ready to watch</span>
+                  </div>
+                  <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
+
+                  <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
+                    <img src="assets/live-cover.jpg" alt="Match highlights">
+                    <span class="feature-shade"></span>
+                    <span class="feature-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+                    <span class="feature-copy">
+                      <span>Match highlights · 1:30</span>
+                      <strong>Watch the match recap</strong>
+                    </span>
                   </button>
-                  <a class="btn-ghost" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
-                    <svg class="ico"><use href="#i-download"></use></svg> Save recap
-                  </a>
-                </div>
 
-                <div class="page-foot">
-                  <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
-                  <span>Check-in → Live → Analysis &amp; Video</span>
+                  <div class="section-head">
+                    <h3>Top moments</h3>
+                    <span class="section-side" id="clipCount">3 clips</span>
+                  </div>
+                  <div class="clip-list" id="clipList"></div>
+
+                  <div class="analysis-card">
+                    <div class="analysis-head">
+                      <div class="analysis-title">
+                        <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
+                        <div>
+                          <div class="overline">XbotGo AI</div>
+                          <h3>Match analysis</h3>
+                        </div>
+                      </div>
+                      <span class="ai-pill">AI recap</span>
+                    </div>
+                    <ul class="insight-list" id="insightList"></ul>
+                    <div class="stat-legend">
+                      <span><i class="team-dot home"></i><span data-bind="home"></span></span>
+                      <span><i class="team-dot away"></i><span data-bind="away"></span></span>
+                    </div>
+                    <div class="stat-list" id="statList"></div>
+                  </div>
+
+                  <div class="recap-actions">
+                    <button class="btn-primary" type="button" data-copy>
+                      <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
+                    </button>
+                    <a class="btn-ghost" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
+                      <svg class="ico"><use href="#i-download"></use></svg> Save recap
+                    </a>
+                  </div>
+
+                  <div class="page-foot">
+                    <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
+                    <span>Check-in → Live → Analysis &amp; Video</span>
+                  </div>
                 </div>
+              </div>
+            </section>
+
+            <!-- Link resolution fallback (never falls back to sample data) -->
+            <section class="stage-panel stage-unavailable" id="linkUnavailable" hidden>
+              <div class="unavailable-body">
+                <span class="unavailable-icon"><svg class="ico"><use href="#i-link"></use></svg></span>
+                <div class="overline">XbotGo UniLink</div>
+                <h2>Link unavailable</h2>
+                <p>This match link can’t be opened. It may be invalid, expired or cancelled.</p>
+                <p class="unavailable-note">Check the link you were given, or ask the match organiser for a new one.</p>
               </div>
             </section>
           </div>
