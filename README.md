@@ -15,9 +15,9 @@ the match information and builds the shareable link.
 |---|---|
 | ![Check-in receipt](shots/04-checkin-receipt.png) | ![Recap gate](shots/03-postgame.png) |
 
-| Live | Recap (signed in) |
-|---|---|
-| ![Live](shots/02-live.png) | ![Recap signed in](shots/05-recap-signed-in.png) |
+| Live | Recap (signed in, free access) | Recap (full access unlocked) |
+|---|---|---|
+| ![Live](shots/02-live.png) | ![Recap signed in](shots/06-recap-free-access.png) | ![Recap unlocked](shots/07-recap-unlocked.png) |
 
 ## How the app and the mock are connected
 
@@ -85,10 +85,11 @@ preview URL (fixture data included).
 ### Persistence in this mock
 
 - State is stored in `localStorage` under `xbotgo-unilink-mock:v1:<linkID>`:
-  added players, checked-in player keys, registration records and the recap
-  session. The initial `roster[].checkedIn` values are the demo seed; visitor
-  actions are layered on top and persisted. Refreshing after checking in keeps
-  3/3 (not 2/3), keeps added players and keeps the receipt.
+  added players, checked-in player keys, registration records, the recap
+  session and mock entitlements. The initial `roster[].checkedIn` values are
+  the demo seed; visitor actions are layered on top and persisted. Refreshing
+  after checking in keeps 3/3 (not 2/3), keeps added players and keeps the
+  receipt.
 - Clear the site's localStorage (DevTools → Application → Local Storage) — or use
   a private window — to reset the demo for a link.
 - Contact strings live only in this browser's localStorage as mock registration
@@ -111,13 +112,22 @@ feed, viewers and stats are part of the mock. Leaving Live pauses the video.
   rotates the code; wrong / stale codes are rejected inline and the value stays
   in the field. Before verification no player name or player-channel hint is
   shown.
-- Entering the displayed code opens the original full Recap. The session is
-  stored per link id: reloading `/u/<id>/?stage=postgame` stays signed in, and
-  switching back from Check-in / Live shows the full recap directly. **Sign out**
-  returns to the gate and clears the session (refresh keeps the guest state).
-- The signed-in recap keeps all existing content and abilities: hero match
-  highlight dialog, Top moments clips, AI analysis, stats, **Share UniLink** and
-  **Save recap**. No personal trial, claim or payment flow is added this round.
+- Entering the displayed code opens the signed-in Recap. The session is stored
+  per link id: reloading `/u/<id>/?stage=postgame` stays signed in, and switching
+  back from Check-in / Live shows the recap directly. **Sign out** returns to
+  the gate and clears the session (refresh keeps the guest state).
+- **Free after sign-in:** the normal match recap — hero match highlight, team
+  Top moments, final match stats, **Share UniLink** and **Save recap** — plus
+  **one personal SPOTLIGHT clip**. The SPOTLIGHT section is bound to the local
+  check-in registration when the verified contact matches it; otherwise the
+  mock previews a checked-in player from the roster.
+- **Paid depth:** the remaining personal highlights, **AI Recap** and
+  **AI Coaching** are locked. Their insights are not rendered into the DOM in
+  the free state. Tapping any locked row or unlock CTA opens the full-access
+  paywall preview; tapping **Unlock full access** visually unlocks the content
+  (no payment is charged in this mock). The unlocked flag is stored in
+  `localStorage` by the signed-in masked contact, so it survives reload and
+  sign-out/sign-in with the same contact on this browser.
 
 ### Stage progress switch & link handling
 
@@ -162,10 +172,14 @@ python3 server.py
   the mock never reveals whether a channel is known). There are no rate limits,
   account-existence checks or server-side sessions; the "session" is a local flag
   scoped to the link id. The mock code is regenerated on Resend and page reload.
-- **No player-channel authorization.** Verification opens the shared recap only;
-  it does not direct to a player, bind a channel to a player, or expose personal
-  highlights. Trial clip, confirmation, purchase and claim flows are out of
-  scope for this round.
+- **Mock identity and paywall, not authorization or billing.** Verification
+  opens the shared recap. The mock only links a session to a player by matching
+  the OTP contact against a registration stored in this browser; it does not
+  verify ownership of that contact or resolve a server-side player. Entitlement
+  is a local UI flag, there is no price, purchase confirmation, receipt or
+  cross-device ownership. Personal clip content remains fixture data shared by
+  the sample match; real production must authorize clips and insights on the
+  server.
 - **Link validity is not checked server-side.** "Link unavailable" simply means
   the id is unknown and no usable `d` was supplied (or the path is unknown). A
   valid `d` can render a custom match for any alphanumeric link id. Expiry,

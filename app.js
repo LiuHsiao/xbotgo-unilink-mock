@@ -45,8 +45,19 @@ const MATCHES = {
     ],
     clips: [
       { title: "All five goals", meta: "12' · 34' · 56' · 67' · 74' · 1:05", thumb: "assets/highlight-goal.jpg" },
-      { title: "Leo's best moments", meta: "4 chances created · 86% passing · 0:42", thumb: "assets/highlight-midfield.jpg" },
+      { title: "The comeback", meta: "67' · 74' · 0:35", thumb: "assets/highlight-team.jpg" },
       { title: "Final five minutes", meta: "How the Lions held on · 0:30", thumb: "assets/highlight-team.jpg" }
+    ],
+    spotlights: [
+      { title: "First touch to final whistle", meta: "Leo #10 · 0:18", thumb: "assets/highlight-midfield.jpg", clipMeta: "Falcons vs Lions · Leo #10 · 0:18" },
+      { title: "The goal build-up", meta: "Chance created · 0:22", thumb: "assets/highlight-goal.jpg", clipMeta: "Falcons vs Lions · Leo #10 · 0:22" },
+      { title: "Pressing & recoveries", meta: "3 recoveries · 0:16", thumb: "assets/highlight-midfield.jpg", clipMeta: "Falcons vs Lions · Leo #10 · 0:16" },
+      { title: "Late-game impact", meta: "74'–FT · 0:20", thumb: "assets/highlight-team.jpg", clipMeta: "Falcons vs Lions · Leo #10 · 0:20" }
+    ],
+    coaching: [
+      "Scan the far defender before receiving — it gives you the first-second advantage.",
+      "Attack the space behind the press when the full-back steps high.",
+      "Finish the final-third action earlier instead of taking an extra touch."
     ]
   },
   fa2e195f: {
@@ -89,8 +100,19 @@ const MATCHES = {
     ],
     clips: [
       { title: "Match highlights", meta: "The goal, the post and the late save · 1:30", thumb: "assets/live-cover.jpg" },
-      { title: "Leo's winner & best moments", meta: "Goal · 4 chances created · 0:42", thumb: "assets/highlight-midfield.jpg" },
+      { title: "The only goal", meta: "14' · Riverside · 0:22", thumb: "assets/highlight-goal.jpg" },
       { title: "Final five minutes", meta: "Northside push for an equaliser · 0:30", thumb: "assets/highlight-team.jpg" }
+    ],
+    spotlights: [
+      { title: "First touch to final whistle", meta: "Leo #10 · 0:18", thumb: "assets/highlight-midfield.jpg", clipMeta: "Riverside vs Northside · Leo #10 · 0:18" },
+      { title: "The winning run", meta: "Goal build-up · 0:20", thumb: "assets/highlight-goal.jpg", clipMeta: "Riverside vs Northside · Leo #10 · 0:20" },
+      { title: "Chances created", meta: "2 key passes · 0:17", thumb: "assets/highlight-midfield.jpg", clipMeta: "Riverside vs Northside · Leo #10 · 0:17" },
+      { title: "Final ten minutes", meta: "Riverside hold on · 0:21", thumb: "assets/highlight-team.jpg", clipMeta: "Riverside vs Northside · Leo #10 · 0:21" }
+    ],
+    coaching: [
+      "Hold your position between the lines to receive under pressure.",
+      "Use the first touch to escape the press and open the switch.",
+      "Arrive late in the box for cut-backs instead of waiting on the ball."
     ]
   }
 };
@@ -312,7 +334,7 @@ function bindMatchText() {
 /* ── Local mock state ─────────────────────────────────────── */
 
 function createEmptyState() {
-  return { addedPlayers: [], checkedIn: {}, registrations: {}, lastReceipt: null, session: null };
+  return { addedPlayers: [], checkedIn: {}, registrations: {}, lastReceipt: null, session: null, entitlements: {} };
 }
 
 function isRecord(value) {
@@ -404,8 +426,15 @@ function loadState() {
     state.session = {
       channel: raw.session.channel === "phone" ? "phone" : "email",
       masked: raw.session.masked,
-      verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : ""
+      verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : "",
+      playerId: typeof raw.session.playerId === "string" ? raw.session.playerId : null
     };
+  }
+
+  if (isRecord(raw.entitlements)) {
+    Object.keys(raw.entitlements).forEach((key) => {
+      if (raw.entitlements[key] === true) state.entitlements[key] = true;
+    });
   }
 }
 
@@ -978,7 +1007,9 @@ function renderClips() {
 function renderInsights() {
   const list = $("#insightList");
   if (!list) return;
-  list.innerHTML = match.insights.map((insight) => `<li>${escapeHTML(insight)}</li>`).join("");
+  list.innerHTML = hasFullRecapAccess()
+    ? match.insights.map((insight) => `<li>${escapeHTML(insight)}</li>`).join("")
+    : "";
   const featureClip = $(".feature-video");
   if (featureClip) featureClip.dataset.clipMeta = `${match.title} · 1:30`;
 }
@@ -995,6 +1026,104 @@ function renderStats() {
       </div>
       <div class="stat-nums"><strong>${escapeHTML(stat.home)}</strong><span>${escapeHTML(stat.away)}</span></div>
     </div>`).join("");
+}
+
+/* ── Signed-in access: match recap is free; one Spotlight is free ── */
+
+function currentPersonalPlayer() {
+  const preferred = [state.session?.playerId, state.lastReceipt]
+    .map((playerId) => findPlayerById(playerId))
+    .find(Boolean);
+  return preferred || match.roster.find((player) => player.checkedIn) || match.roster[0] || { name: "Your", number: "", position: "" };
+}
+
+function hasFullRecapAccess() {
+  return Boolean(state.session?.masked && state.entitlements[state.session.masked]);
+}
+
+function syncRecapPlanVisibility() {
+  const recap = $("#recapFull");
+  if (!recap) return;
+  const unlocked = hasFullRecapAccess();
+  $$("[data-free-plan]", recap).forEach((node) => { node.hidden = unlocked; });
+  $$("[data-paid-plan]", recap).forEach((node) => { node.hidden = !unlocked; });
+}
+
+function renderCoaching() {
+  const list = $("#coachingList");
+  if (!list) return;
+  list.innerHTML = hasFullRecapAccess()
+    ? (match.coaching || []).map((insight) => `<li>${escapeHTML(insight)}</li>`).join("")
+    : "";
+}
+
+function renderPersonalRecap() {
+  const root = $("#personalSpotlight");
+  if (!root) return;
+  const unlocked = hasFullRecapAccess();
+  const player = currentPersonalPlayer();
+  const playerLabel = [player.name, player.number ? `#${player.number}` : ""].filter(Boolean).join(" ");
+  const clips = Array.isArray(match.spotlights) ? match.spotlights : [];
+  const freeClip = clips[0];
+  const moreClips = clips.slice(1);
+
+  const playerNode = $("#personalPlayerLabel");
+  if (playerNode) playerNode.textContent = playerLabel;
+  const coachingNode = $("#coachingPlayerLabel");
+  if (coachingNode) coachingNode.textContent = player.name || "you";
+  renderInsights();
+  renderCoaching();
+  const personalPlanBadge = $("#personalPlanBadge");
+  if (personalPlanBadge) personalPlanBadge.textContent = unlocked ? "ALL ACCESS" : "1 FREE";
+  const premiumPlanLabel = $("#premiumPlanLabel");
+  if (premiumPlanLabel) premiumPlanLabel.textContent = unlocked ? "Premium · unlocked" : "Personal · premium";
+
+  let html = "";
+  if (freeClip) {
+    const freeMeta = freeClip.clipMeta || `${match.title} · ${freeClip.meta}`;
+    html += `
+      <div class="spotlight-free-label">
+        <span class="spotlight-free-pill">${unlocked ? "SPOTLIGHT" : "FREE SPOTLIGHT"}</span>
+        <span>${unlocked ? `All ${clips.length} personal clips unlocked` : `1 of ${clips.length} personal clips included`}</span>
+      </div>
+      <button class="spotlight-card" type="button" data-clip-title="${escapeHTML(freeClip.title)}" data-clip-meta="${escapeHTML(freeMeta)}">
+        <img src="${escapeHTML(freeClip.thumb)}" alt="">
+        <span class="spotlight-shade"></span>
+        <span class="spotlight-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+        <span class="spotlight-copy">
+          <span>Personal SPOTLIGHT · ${escapeHTML(freeClip.meta)}</span>
+          <strong>${escapeHTML(freeClip.title)}</strong>
+          <span>${escapeHTML(playerLabel)}${player.position ? ` · ${escapeHTML(player.position)}` : ""}</span>
+        </span>
+      </button>`;
+  }
+
+  if (moreClips.length) {
+    html += `
+      <div class="section-head personal-more-head">
+        <h3>More personal highlights</h3>
+        <span class="section-side">${unlocked ? "Included" : `${moreClips.length} clips · Paid`}</span>
+      </div>`;
+    html += `<div class="clip-list premium-clip-list">${moreClips.map((clip) => {
+      const clipMeta = clip.clipMeta || `${match.title} · ${clip.meta}`;
+      if (unlocked) {
+        return `
+          <button class="clip-row" type="button" data-clip-title="${escapeHTML(clip.title)}" data-clip-meta="${escapeHTML(clipMeta)}">
+            <img src="${escapeHTML(clip.thumb)}" alt="">
+            <span class="clip-copy"><strong>${escapeHTML(clip.title)}</strong><span>${escapeHTML(clip.meta)}</span></span>
+            <span class="clip-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+          </button>`;
+      }
+      return `
+        <button class="clip-row is-locked" type="button" data-unlock-feature="highlights" aria-label="Unlock ${escapeHTML(clip.title)} with full access">
+          <span class="clip-thumb"><img src="${escapeHTML(clip.thumb)}" alt=""><span class="clip-lock-mask"><svg class="ico"><use href="#i-lock"></use></svg></span></span>
+          <span class="clip-copy"><strong>${escapeHTML(clip.title)}</strong><span>${escapeHTML(clip.meta)} · Paid</span></span>
+          <span class="clip-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+        </button>`;
+    }).join("")}</div>`;
+  }
+
+  root.innerHTML = html;
 }
 
 /* ── Recap gate: mock OTP sign-in ─────────────────────────── */
@@ -1050,6 +1179,8 @@ function applyRecapAuth() {
 
   const channel = $("#recapSessionChannel");
   if (channel) channel.textContent = authed ? session.masked : "";
+  syncRecapPlanVisibility();
+  renderPersonalRecap();
 }
 
 function sendOtpForContact() {
@@ -1097,7 +1228,10 @@ function verifyOtpCode() {
   state.session = {
     channel: pendingOtp.channel,
     masked: pendingOtp.masked,
-    verifiedAt: new Date().toISOString()
+    verifiedAt: new Date().toISOString(),
+    playerId: Object.values(state.registrations).find(
+      (registration) => String(registration.contact || "").toLowerCase() === String(pendingOtp.contact || "").toLowerCase()
+    )?.playerId || null
   };
   pendingOtp = null;
   saveState();
@@ -1158,6 +1292,39 @@ function signOutRecap() {
   applyRecapAuth();
   showToast("Signed out");
   window.setTimeout(() => $("#recapGate")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+}
+
+/* ── Full-access paywall (mock, no real payment) ──────────── */
+
+function openUnlockDialog(feature) {
+  const dialog = $("#unlockDialog");
+  if (!dialog) return;
+  const copy = {
+    highlights: "Unlock every personal highlight beyond your free SPOTLIGHT.",
+    "ai-recap": "Unlock the AI Recap for this match — the turning points and performance story.",
+    "ai-coaching": "Unlock AI Coaching for this match — a clear next step for your game.",
+    all: "The match recap is free. Unlock every personal highlight, AI Recap and AI Coaching for this match."
+  };
+  const context = $("#unlockContext");
+  if (context) context.textContent = copy[feature] || copy.all;
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeUnlockDialog() {
+  const dialog = $("#unlockDialog");
+  if (!dialog) return;
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+}
+
+function completeMockUnlock() {
+  if (!state.session?.masked) return;
+  state.entitlements[state.session.masked] = true;
+  saveState();
+  closeUnlockDialog();
+  applyRecapAuth();
+  showToast("Full access unlocked");
 }
 
 /* ── Stage switching ─────────────────────────────────────── */
@@ -1338,6 +1505,12 @@ function wireEvents() {
     const copyButton = event.target.closest("[data-copy]");
     if (copyButton) copyUniLink();
 
+    const unlockTrigger = event.target.closest("[data-unlock-feature]");
+    if (unlockTrigger) {
+      openUnlockDialog(unlockTrigger.dataset.unlockFeature);
+      return;
+    }
+
     const clipButton = event.target.closest("[data-clip-title]");
     if (clipButton) openClip(clipButton.dataset.clipTitle, clipButton.dataset.clipMeta);
   });
@@ -1358,8 +1531,14 @@ function wireEvents() {
     if (event.target === $("#clipDialog")) closeClip();
   });
   $("#clipDialog")?.addEventListener("close", () => $("#dialogVideo")?.pause());
+  $("#unlockClose")?.addEventListener("click", closeUnlockDialog);
+  $("#unlockButton")?.addEventListener("click", completeMockUnlock);
+  $("#unlockDialog")?.addEventListener("click", (event) => {
+    if (event.target === $("#unlockDialog")) closeUnlockDialog();
+  });
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if ($("#unlockDialog")?.open) closeUnlockDialog();
       if ($("#clipDialog")?.open) closeClip();
       return;
     }

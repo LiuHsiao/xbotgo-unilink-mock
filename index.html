@@ -417,9 +417,20 @@
                       <div class="overline">Post-match</div>
                       <h2>Match recap</h2>
                     </div>
-                    <span class="ready-pill"><span class="dot"></span> Ready to watch</span>
+                    <span class="ready-pill"><span class="dot"></span> Free with sign-in</span>
                   </div>
-                  <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
+                  <p class="recap-lede">Your normal match recap stays open after sign-in: match highlights, team moments and the final stats. One personal SPOTLIGHT clip is included too.</p>
+
+                  <div class="recap-plan-bar">
+                    <span class="recap-plan-check"><svg class="ico"><use href="#i-check"></use></svg></span>
+                    <div>
+                      <span class="overline">Your access</span>
+                      <strong data-free-plan>Match recap + 1 personal SPOTLIGHT</strong>
+                      <strong data-paid-plan hidden>Full match day unlocked</strong>
+                    </div>
+                    <span class="plan-badge" data-free-plan>FREE</span>
+                    <span class="plan-badge is-paid" data-paid-plan hidden>UNLOCKED</span>
+                  </div>
 
                   <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
                     <img src="assets/live-cover.jpg" alt="Match highlights">
@@ -437,23 +448,100 @@
                   </div>
                   <div class="clip-list" id="clipList"></div>
 
-                  <div class="analysis-card">
-                    <div class="analysis-head">
-                      <div class="analysis-title">
-                        <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
-                        <div>
-                          <div class="overline">XbotGo AI</div>
-                          <h3>Match analysis</h3>
-                        </div>
-                      </div>
-                      <span class="ai-pill">AI recap</span>
-                    </div>
-                    <ul class="insight-list" id="insightList"></ul>
+                  <div class="section-head match-stats-head">
+                    <h3>Match stats</h3>
+                    <span class="section-side">Full match · free</span>
+                  </div>
+                  <div class="match-stats-card">
                     <div class="stat-legend">
                       <span><i class="team-dot home"></i><span data-bind="home"></span></span>
                       <span><i class="team-dot away"></i><span data-bind="away"></span></span>
                     </div>
                     <div class="stat-list" id="statList"></div>
+                  </div>
+
+                  <section class="personal-recap" aria-labelledby="personalHeading">
+                    <div class="personal-heading">
+                      <div>
+                        <div class="overline">Personal / <span id="personalPlayerLabel">Leo #10</span></div>
+                        <h2 id="personalHeading">Your SPOTLIGHT</h2>
+                      </div>
+                      <span class="plan-badge is-spotlight" id="personalPlanBadge">1 FREE</span>
+                    </div>
+                    <p class="personal-lede">One personal clip is yours to watch. No card needed for your SPOTLIGHT or the match recap.</p>
+                    <div id="personalSpotlight"></div>
+                  </section>
+
+                  <div class="premium-heading section-head">
+                    <h3>More from your game</h3>
+                    <span class="section-side" id="premiumPlanLabel">Personal · premium</span>
+                  </div>
+
+                  <div class="analysis-card" id="aiRecapCard">
+                    <div class="analysis-head">
+                      <div class="analysis-title">
+                        <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
+                        <div>
+                          <div class="overline">XbotGo AI</div>
+                          <h3>AI Recap</h3>
+                        </div>
+                      </div>
+                      <span class="ai-pill">PREMIUM</span>
+                    </div>
+                    <div class="premium-teaser" data-free-plan>
+                      <p>The turning point, your strongest spell and the numbers behind the result — written from this match.</p>
+                      <button class="inline-unlock" type="button" data-unlock-feature="ai-recap">
+                        <svg class="ico"><use href="#i-lock"></use></svg>
+                        Unlock AI Recap
+                      </button>
+                    </div>
+                    <div data-paid-plan hidden>
+                      <ul class="insight-list" id="insightList"></ul>
+                      <p class="ai-card-note">AI Recap is generated from match events and performance data.</p>
+                    </div>
+                  </div>
+
+                  <div class="coaching-card" id="aiCoachingCard">
+                    <div class="analysis-head">
+                      <div class="analysis-title">
+                        <span class="ai-mark is-gold"><svg class="ico"><use href="#i-bolt"></use></svg></span>
+                        <div>
+                          <div class="overline">Personal development</div>
+                          <h3>AI Coaching</h3>
+                        </div>
+                      </div>
+                      <span class="ai-pill is-gold">PREMIUM</span>
+                    </div>
+                    <div class="premium-teaser" data-free-plan>
+                      <p>A clear next step for <span id="coachingPlayerLabel">Leo</span>: what worked, what to practise and what to try next match.</p>
+                      <button class="inline-unlock" type="button" data-unlock-feature="ai-coaching">
+                        <svg class="ico"><use href="#i-lock"></use></svg>
+                        Unlock AI Coaching
+                      </button>
+                    </div>
+                    <div data-paid-plan hidden>
+                      <ul class="insight-list is-gold" id="coachingList"></ul>
+                      <p class="ai-card-note">Coaching prompts are a preview generated from this match.</p>
+                    </div>
+                  </div>
+
+                  <div class="unlock-banner" data-free-plan>
+                    <div class="unlock-banner-glow"></div>
+                    <span class="unlock-spark"><svg class="ico"><use href="#i-spark"></use></svg></span>
+                    <div class="unlock-banner-copy">
+                      <div class="overline">Go beyond the match</div>
+                      <h3>Every moment. Every insight.</h3>
+                      <p>Unlock more personal highlights, AI Recap and AI Coaching for this match.</p>
+                    </div>
+                    <button class="btn-unlock" type="button" data-unlock-feature="all">
+                      Unlock full access <svg class="ico"><use href="#i-arrow"></use></svg>
+                    </button>
+                    <span class="mock-access-note">Preview unlock · no payment taken</span>
+                  </div>
+
+                  <div class="unlocked-banner" data-paid-plan hidden>
+                    <span><svg class="ico"><use href="#i-check"></use></svg></span>
+                    <div><strong>Full access unlocked</strong><small>Every personal highlight, AI Recap and AI Coaching is now open.</small></div>
                   </div>
 
                   <div class="recap-actions">
@@ -503,6 +591,23 @@
       <source src="assets/match-playback.mp4" type="video/mp4">
     </video>
     <p class="dialog-note"><svg class="ico"><use href="#i-info"></use></svg> Clip playback is a local preview using the app's sample footage.</p>
+  </dialog>
+
+  <dialog class="unlock-dialog" id="unlockDialog" aria-labelledby="unlockTitle" aria-describedby="unlockContext">
+    <div class="unlock-dialog-head">
+      <span class="unlock-dialog-icon"><svg class="ico"><use href="#i-lock"></use></svg></span>
+      <button class="round-btn dark" id="unlockClose" type="button" aria-label="Close unlock dialog"><svg class="ico"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="overline">Full match access</div>
+    <h3 id="unlockTitle">Unlock the rest of your game</h3>
+    <p id="unlockContext">The match recap is free. Unlock every personal moment and AI insight for this match.</p>
+    <ul class="unlock-list">
+      <li><span><svg class="ico"><use href="#i-play"></use></svg></span><div><strong>More personal highlights</strong><small>Every SPOTLIGHT clip beyond your free preview.</small></div></li>
+      <li><span><svg class="ico"><use href="#i-spark"></use></svg></span><div><strong>AI Recap</strong><small>The turning points and performance story of this match.</small></div></li>
+      <li><span><svg class="ico"><use href="#i-bolt"></use></svg></span><div><strong>AI Coaching</strong><small>Personal next steps based on your game.</small></div></li>
+    </ul>
+    <button class="btn-primary unlock-submit" id="unlockButton" type="button">Unlock full access <svg class="ico"><use href="#i-arrow"></use></svg></button>
+    <p class="unlock-dialog-note">Interactive preview — this mock unlocks without charging a card.</p>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
