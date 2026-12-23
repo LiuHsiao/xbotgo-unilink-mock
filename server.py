@@ -3,8 +3,9 @@
 
     python3 server.py            # http://127.0.0.1:4173
 
-`/u/<code>` serves index.html so the mock keeps the same URL shape as the real
-UniLink (e.g. /u/edb8da05), and the page reads `?stage=checkin|live|postgame`.
+`/game/<id>`, `/team/<id>`, `/player/<id>` and the legacy `/u/<code>` all serve
+index.html; the page reads the path itself. `?stage=checkin|live|postgame` is
+only a demo preview control (never a permission).
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 class UniLinkHandler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
-        if re.fullmatch(r"/u/[A-Za-z0-9_-]+/?", parsed.path):
+        if re.fullmatch(r"/(?:u|game|team|player)/[A-Za-z0-9_-]+/?", parsed.path):
             self.path = "/index.html" + (f"?{parsed.query}" if parsed.query else "")
         elif parsed.path == "/favicon.ico":
             self.send_response(204)
@@ -42,7 +43,7 @@ def main() -> None:
     args = parser.parse_args()
     handler = partial(UniLinkHandler, directory=ROOT)
     server = ThreadingHTTPServer((args.host, args.port), handler)
-    print(f"XbotGo UniLink mock: http://{args.host}:{args.port}/u/edb8da05")
+    print(f"XbotGo UniLink mock: http://{args.host}:{args.port}/game/edb8da05/")
     print("Stages: add ?stage=live or ?stage=postgame")
     try:
         server.serve_forever()
