@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniLink 场景索引 · 20261223 改版</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b1210; color: #e9f2ee;
+         font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: #91a79f; margin: 0 0 22px; font-size: 13px; }
+  h2 { font-size: 17px; margin: 30px 0 10px; color: #b8f44c; }
+  a.card { display: block; text-decoration: none; color: inherit; background: #131d1a;
+           border: 1px solid #22352e; border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+  a.card:hover { border-color: #b8f44c; }
+  .id { font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #b8f44c; }
+  .t { font-weight: 600; display: block; margin-top: 2px; }
+  .d { color: #96aaa1; font-size: 13px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #1d2b26; color: #cfe1d8; }
+  .note { background: #13221d; border: 1px solid #244336; border-radius: 12px; padding: 12px 14px;
+          font-size: 13px; color: #b9cbc2; margin: 14px 0; }
+  button { margin-top: 12px; background: #b8f44c; color: #081209; border: 0; border-radius: 999px;
+           padding: 9px 16px; font-weight: 700; font-size: 13px; }
+  code { background: #1a2521; padding: 1px 5px; border-radius: 4px; }
+  footer { margin-top: 34px; color: #738a80; font-size: 12px; }
+</style>
+<main>
+  <h1>UniLink 场景索引</h1>
+  <p class="sub">20261223 改版 · 本地 mock · 所有状态都存在当前浏览器的 localStorage</p>
+
+  <div class="note">
+    账号：<code>parent.leo@example.com</code>（Leo 监护人）、<code>parent.family@example.com</code>（Leo + Noah）、
+    <code>visitor@example.com</code>（陌生人）。<br>
+    用页面右上角的 account chip 换号 / 退出。同一浏览器会记住上次的登录与认领状态；
+    想从干净状态开始点下面的按钮。<br>
+    <code>?stage=</code> 只对 <code>/u/…</code> 旧预览生效；下面 <code>/game/…</code> 的正式地址由 seed 状态决定。
+  </div>
+  <button onclick="for (const k of Object.keys(localStorage)) if (k.indexOf('xbotgo-unilink-mock') === 0) localStorage.removeItem(k); location.reload();">
+    清掉本浏览器的模拟状态并刷新
+  </button>
+
+  <h2>赛后 · 认领 / 试看 / 解锁</h2>
+  <a class="card" href="/game/edb8da05/">
+    <span class="id">/game/edb8da05/</span>
+    <span class="t">Falcons vs Lions · 完整赛后</span>
+    <span class="d">Recap gate → 登录 → Find My Highlights → 固定一段免费试看 → 确认 Leo → $4.99 余片 → 订单 verifying→paid→generating→ready。用 parent.leo@example.com。</span>
+    <span class="chips"><span class="chip">final</span><span class="chip">media ready</span><span class="chip">personal claims</span></span>
+  </a>
+  <a class="card" href="/game/b4e7a2c9/">
+    <span class="id">/game/b4e7a2c9/</span>
+    <span class="t">Falcons vs Eagles · 单段免费</span>
+    <span class="d">只有一段个人片段时：确认后没有购买按钮，只显示免费那一段（N06 的边界）。</span>
+    <span class="chips"><span class="chip">final</span><span class="chip">single clip</span></span>
+  </a>
+  <a class="card" href="/game/7f3a9c21/">
+    <span class="id">/game/7f3a9c21/</span>
+    <span class="t">Falcons vs Lions — Cup · Members only</span>
+    <span class="d">用 visitor@example.com 登录 → 没有整场回顾（只有 no-access）；用 parent.leo 才可看。验证「账号 ≠ 内容授权」。</span>
+    <span class="chips"><span class="chip">restricted</span></span>
+  </a>
+
+  <h2>赛中 / 流状态</h2>
+  <a class="card" href="/game/fa2e195f/">
+    <span class="id">/game/fa2e195f/</span>
+    <span class="t">Riverside vs Northside · Live</span>
+    <span class="d">真正在直播：播放器 + 比分 + 事件（按需展开），不是循环样片。</span>
+    <span class="chips"><span class="chip">live</span></span>
+  </a>
+  <a class="card" href="/game/c72e9b41/">
+    <span class="id">/game/c72e9b41/</span>
+    <span class="t">Lions vs Falcons · 断流</span>
+    <span class="d">Signal lost → Try again → 恢复 live；不是把旧片当直播。</span>
+    <span class="chips"><span class="chip">stream down</span></span>
+  </a>
+
+  <h2>赛前 / 签到</h2>
+  <a class="card" href="/game/a41f2c7b/">
+    <span class="id">/game/a41f2c7b/</span>
+    <span class="t">Falcons vs Herons · Scheduled + 改期</span>
+    <span class="d">首屏只有对阵/时间/地点 + 可选 Check in；点开才看到 12 人 0/12 的名单；还有 Rescheduled 条。签到流程：选 Leo → 只补一条联系方式 + 同意 → 回执 → 计数 1/12。</span>
+    <span class="chips"><span class="chip">12 人 · 0/12</span><span class="chip">rescheduled</span></span>
+  </a>
+  <a class="card" href="/game/5e8a1b70/"><span class="id">/game/5e8a1b70/</span>
+    <span class="t">Falcons vs Lions · scheduled</span>
+    <span class="d">已发布的赛前页（Team 页 Upcoming 的卡片也指向这里）。</span></a>
+  <a class="card" href="/game/9a7c2e10/"><span class="id">/game/9a7c2e10/</span>
+    <span class="t">Lions vs Eagles · scheduled</span></a>
+  <a class="card" href="/game/b45c0de1/">
+    <span class="id">/game/b45c0de1/</span>
+    <span class="t">Hawks vs Storm · Basketball</span>
+    <span class="d">篮球自助登记里的 Position 是 Guard / Forward / Center，不出现足球位置。</span>
+    <span class="chips"><span class="chip">basketball</span></span>
+  </a>
+
+  <h2>处理中 / 异常状态</h2>
+  <a class="card" href="/game/d0a8f3c2/"><span class="id">/game/d0a8f3c2/</span>
+    <span class="t">Falcons vs Tigers · Processing 64%</span>
+    <span class="d">媒体处理中：没有虚假的播放键；个人分析未就绪时不显示 Find My Highlights。</span></a>
+  <a class="card" href="/game/e6b14d59/"><span class="id">/game/e6b14d59/</span>
+    <span class="t">Falcons vs Bears · No recording</span>
+    <span class="d">无录像：没有播放按钮，也没有下载。</span></a>
+  <a class="card" href="/game/c4a9c001/"><span class="id">/game/c4a9c001/</span>
+    <span class="t">Falcons vs Comets · Cancelled</span>
+    <span class="d">已取消：停止登记，保留本场可读。</span></a>
+  <a class="card" href="/game/e9a1ed02/"><span class="id">/game/e9a1ed02/</span>
+    <span class="t">Expired link</span></a>
+  <a class="card" href="/game/deadbeef/"><span class="id">/game/deadbeef/</span>
+    <span class="t">Revoked link</span></a>
+  <a class="card" href="/game/7a3f00d1/"><span class="id">/game/7a3f00d1/</span>
+    <span class="t">Timeout + Retry</span>
+    <span class="d">超时可重试，不新增报名。</span></a>
+  <a class="card" href="/game/nope0000/"><span class="id">/game/nope0000/</span>
+    <span class="t">Unknown link</span>
+    <span class="d">未知标识走 unavailable，不回落样例比赛。</span></a>
+
+  <h2>Team / Player 页</h2>
+  <a class="card" href="/team/team-falcons/">
+    <span class="id">/team/team-falcons/</span>
+    <span class="t">Falcons · Team 页</span>
+    <span class="d">Live now → Upcoming → Shared games；展开 Team sharing settings 可切自动分享（默认关）与单场排除。</span></a>
+  <a class="card" href="/team/team-lions/"><span class="id">/team/team-lions/</span><span class="t">Lions</span></a>
+  <a class="card" href="/team/team-hawks/"><span class="id">/team/team-hawks/</span><span class="t">Hawks · Basketball</span></a>
+  <a class="card" href="/team/nope/"><span class="id">/team/nope/</span><span class="t">未知 Team</span></a>
+  <a class="card" href="/player/player-leo/">
+    <span class="id">/player/player-leo/</span>
+    <span class="t">Leo · Player 页</span>
+    <span class="d">Spotlight + 参赛时间线；点片段弹 dialog → Watch in this match（需整场权限）。先登录 parent.leo@example.com。</span></a>
+  <a class="card" href="/player/player-noah/"><span class="id">/player/player-noah/</span><span class="t">Noah</span></a>
+  <a class="card" href="/player/player-ryan/"><span class="id">/player/player-ryan/</span><span class="t">Ryan</span></a>
+
+  <h2>旧 /u/ 兼容 + demo 预览控制</h2>
+  <a class="card" href="/u/edb8da05/?stage=live">
+    <span class="id">/u/edb8da05/?stage=live</span>
+    <span class="t">旧 /u/ 地址 · stage 预览</span>
+    <span class="d">保留的旧入口：带手机壳的 demo 版式 + 顶部阶段预览条。stage 只是预览控制，不是权限。</span></a>
+  <a class="card" href="/u/fa2e195f/?stage=live"><span class="id">/u/fa2e195f/?stage=live</span><span class="t">旧 /u/ 第二个样例</span></a>
+
+  <footer>本地 mock：不跨设备；账号 / 授权 / 支付 / 订单都是 localStorage 状态。真实接口未接。</footer>
+</main>
+</html>
