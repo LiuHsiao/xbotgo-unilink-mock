@@ -66,7 +66,7 @@
         </div>
         <div class="unilink-row">
           <span class="link-icon"><svg class="ico"><use href="#i-link"></use></svg></span>
-          <span class="unilink-url"><span class="url-host">xbotgo.com</span>/u/<span data-bind="code"></span></span>
+          <span class="unilink-url"><span class="url-host">xbotgo.com</span>/game/<span data-bind="code"></span></span>
           <button class="icon-btn copy-intro" type="button" data-copy aria-label="Copy UniLink">
             <svg class="ico"><use href="#i-copy"></use></svg>
           </button>
@@ -151,11 +151,17 @@
           </div>
           <div class="browserbar">
             <span class="browser-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
-            <span class="browser-url">xbotgo.com/u/<span data-bind="code"></span></span>
+            <span class="browser-url">xbotgo.com/game/<span data-bind="code"></span></span>
             <span class="browser-more" aria-hidden="true">•••</span>
           </div>
 
           <div class="page">
+            <div class="recipient-head" id="recipientHead" hidden>
+              <a class="recipient-brand" href="./" aria-label="XbotGo UniLink home">
+                <img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span>
+              </a>
+              <button class="account-chip" id="accountChip" type="button">Sign in</button>
+            </div>
             <!-- 01 · CHECK-IN -->
             <section class="stage-panel stage-checkin" data-stage-panel="checkin">
               <div class="hero hero-checkin">
@@ -175,6 +181,20 @@
               </div>
 
               <div class="page-body">
+                <div class="checkin-entry" id="checkinEntry">
+                  <div class="overline">Match check-in</div>
+                  <h3>Coming to the match?</h3>
+                  <p class="checkin-entry-lede">Check-in is optional. Tap below to find your player, add one contact and get match-day updates.</p>
+                  <p class="checkin-entry-note" id="checkinNotice" hidden></p>
+                  <button class="btn-primary" id="checkinEntryBtn" type="button">Check in</button>
+                  <p class="checkin-entry-help">Just browsing? Kickoff time and venue are above — no sign-in needed.</p>
+                </div>
+                <div class="checkin-closed" id="checkinCancelled" hidden>
+                  <span class="unavailable-icon"><svg class="ico"><use href="#i-info"></use></svg></span>
+                  <h3>This match was cancelled</h3>
+                  <p>Check-in is closed. Match details stay here so you can still see what was scheduled.</p>
+                </div>
+                <div class="checkin-sheet" id="checkinSheet" hidden>
                 <div class="checkin-summary">
                   <div class="summary-head">
                     <div>
@@ -231,7 +251,7 @@
                   <p class="form-mode-hint" id="formModeHint" hidden></p>
                   <div class="form-grid" id="identityGrid">
                     <label class="field"><span>Name</span><input name="name" id="newPlayerName" type="text" placeholder="e.g. Sam" autocomplete="given-name" required aria-describedby="nameError"><span class="field-error" id="nameError" role="alert" hidden></span></label>
-                    <label class="field field-number"><span>Jersey #</span><input name="number" id="newPlayerNumber" type="text" inputmode="numeric" maxlength="2" placeholder="12" required aria-describedby="numberError"><span class="field-error" id="numberError" role="alert" hidden></span></label>
+                    <label class="field field-number"><span>Jersey # <small>(if known)</small></span><input name="number" id="newPlayerNumber" type="text" inputmode="numeric" maxlength="2" placeholder="12" aria-describedby="numberError"><span class="field-error" id="numberError" role="alert" hidden></span></label>
                   </div>
                   <div class="form-grid" id="positionContactGrid">
                     <label class="field" id="positionField"><span>Position</span>
@@ -266,6 +286,9 @@
                   <svg class="ico next-arrow"><use href="#i-chevron"></use></svg>
                 </div>
 
+                <button class="text-btn checkin-sheet-close" id="checkinSheetClose" type="button">Close check-in</button>
+                </div>
+
                 <div class="page-foot">
                   <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
                   <span>Check-in → Live → Analysis &amp; Video</span>
@@ -276,14 +299,14 @@
             <!-- 02 · LIVE -->
             <section class="stage-panel stage-live" data-stage-panel="live" hidden>
               <div class="live-player" id="livePlayer" data-playing="false">
-                <video id="liveVideo" muted loop playsinline preload="metadata" poster="assets/live-cover.jpg">
+                <video id="liveVideo" muted playsinline preload="metadata" poster="assets/live-cover.jpg">
                   <source src="assets/match-playback.mp4" type="video/mp4">
                 </video>
                 <div class="live-shade"></div>
                 <div class="hero-top live-top">
                   <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
                   <div class="live-top-actions">
-                    <span class="live-pill"><span class="pulse-dot"></span> LIVE</span>
+                    <span class="live-pill" id="livePill"><span class="pulse-dot"></span> LIVE</span>
                     <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
                   </div>
                 </div>
@@ -299,6 +322,12 @@
                   </div>
                   <div class="score-meta"><span class="live-min"><span class="pulse-dot"></span><span>2nd half · <span data-bind="liveMinute"></span>′</span></span><span><span data-bind="format"></span></span></div>
                 </div>
+                <div class="live-state" id="liveState" hidden>
+                  <span class="live-state-icon"><svg class="ico"><use href="#i-bolt"></use></svg></span>
+                  <strong id="liveStateTitle">Not live yet</strong>
+                  <p id="liveStateText"></p>
+                  <button class="btn-primary" id="liveStateBtn" type="button" hidden></button>
+                </div>
               </div>
 
               <div class="page-body">
@@ -311,13 +340,17 @@
                   <span class="viewers"><svg class="ico"><use href="#i-users"></use></svg><span data-bind="viewers"></span> watching</span>
                 </div>
 
-                <div class="section-head">
-                  <h3>Match feed</h3>
-                  <span class="feed-live"><span class="pulse-dot"></span> Live updates</span>
-                </div>
-                <ol class="event-list" id="eventList"></ol>
-
-                <div class="live-stats" id="liveStats"></div>
+                <details class="live-details" id="liveDetails">
+                  <summary><span>Match feed &amp; stats</span><span class="details-count" id="liveDetailsCount"></span></summary>
+                  <div class="live-details-body">
+                    <div class="section-head">
+                      <h3>Match feed</h3>
+                      <span class="feed-live"><span class="pulse-dot"></span> Live updates</span>
+                    </div>
+                    <ol class="event-list" id="eventList"></ol>
+                    <div class="live-stats" id="liveStats"></div>
+                  </div>
+                </details>
 
                 <div class="next-card">
                   <span class="next-icon"><svg class="ico"><use href="#i-bolt"></use></svg></span>
@@ -363,7 +396,7 @@
                     <div class="gate-head">
                       <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
                       <div>
-                        <div class="overline">Members only</div>
+                        <div class="overline" id="gateOverline">Members only</div>
                         <h2>Sign in to continue</h2>
                       </div>
                     </div>
@@ -374,6 +407,7 @@
                           <input id="otpContact" name="otpContact" type="text" inputmode="email" autocomplete="email" placeholder="name@email.com or +1 415 555 0192" aria-describedby="otpContactHint otpContactError">
                         </label>
                         <p class="field-hint" id="otpContactHint">Use the email or phone you checked in with.</p>
+                        <p class="field-hint demo-accounts" id="demoAccounts"></p>
                         <p class="field-error" id="otpContactError" role="alert" hidden></p>
                         <button class="btn-primary" id="otpSendBtn" type="submit">Send code</button>
                       </div>
@@ -406,21 +440,49 @@
                 </div>
               </div>
 
+              <div class="recap-noaccess" id="recapNoAccess" hidden>
+                <div class="page-body">
+                  <div class="gate-card">
+                    <div class="gate-head">
+                      <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+                      <div>
+                        <div class="overline">Account verified</div>
+                        <h2>This recap isn’t shared with this account</h2>
+                      </div>
+                    </div>
+                    <p class="gate-lede">You’re signed in as <strong id="noAccessChannel"></strong>, but this match was shared with team members only. Sign in with the account that was given access, or ask the organiser to share it.</p>
+                    <div class="gate-actions">
+                      <button class="btn-primary" id="noAccessSwitch" type="button">Switch account</button>
+                      <button class="text-btn" id="noAccessSignOut" type="button">Sign out</button>
+                    </div>
+                    <div class="gate-foot">
+                      <svg class="ico"><use href="#i-lock"></use></svg>
+                      <span>Signing in only proves the account. It does not grant access to private match content.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div class="recap-full" id="recapFull" hidden>
                 <div class="page-body">
                   <div class="recap-session">
                     <span><svg class="ico"><use href="#i-lock"></use></svg> Signed in as <strong id="recapSessionChannel"></strong></span>
-                    <button class="text-btn" id="recapSignOut" type="button">Sign out</button>
+                    <span class="recap-session-actions">
+                      <button class="text-btn" id="recapSwitchAccount" type="button">Switch account</button>
+                      <button class="text-btn" id="recapSignOut" type="button">Sign out</button>
+                    </span>
                   </div>
                   <div class="recap-heading">
                     <div>
                       <div class="overline">Post-match</div>
                       <h2>Match recap</h2>
                     </div>
-                    <span class="ready-pill"><span class="dot"></span> Ready to watch</span>
+                    <span class="ready-pill" id="recapReadyPill"><span class="dot"></span> Ready to watch</span>
                   </div>
                   <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
 
+                  <div class="recap-progress" id="recapProgress" hidden></div>
+                  <div id="recapContent">
                   <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
                     <img src="assets/live-cover.jpg" alt="Match highlights">
                     <span class="feature-shade"></span>
@@ -431,13 +493,15 @@
                     </span>
                   </button>
 
-                  <div class="section-head">
+                  <div class="personal-section" id="personalSection" hidden></div>
+
+                  <div class="section-head" id="clipSectionHead">
                     <h3>Top moments</h3>
                     <span class="section-side" id="clipCount">3 clips</span>
                   </div>
                   <div class="clip-list" id="clipList"></div>
 
-                  <div class="analysis-card">
+                  <div class="analysis-card" id="analysisCard">
                     <div class="analysis-head">
                       <div class="analysis-title">
                         <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
@@ -460,9 +524,10 @@
                     <button class="btn-primary" type="button" data-copy>
                       <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
                     </button>
-                    <a class="btn-ghost" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
+                    <a class="btn-ghost" id="saveRecapBtn" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
                       <svg class="ico"><use href="#i-download"></use></svg> Save recap
                     </a>
+                  </div>
                   </div>
 
                   <div class="page-foot">
@@ -478,10 +543,43 @@
               <div class="unavailable-body">
                 <span class="unavailable-icon"><svg class="ico"><use href="#i-link"></use></svg></span>
                 <div class="overline">XbotGo UniLink</div>
-                <h2>Link unavailable</h2>
-                <p>This match link can’t be opened. It may be invalid, expired or cancelled.</p>
-                <p class="unavailable-note">Check the link you were given, or ask the match organiser for a new one.</p>
+                <h2 id="unavailableTitle">Link unavailable</h2>
+                <p id="unavailableText">This match link can’t be opened. It may be invalid, expired or cancelled.</p>
+                <p class="unavailable-note" id="unavailableNote">Check the link you were given, or ask the match organiser for a new one.</p>
+                <button class="btn-ghost" id="unavailableRetry" type="button" hidden>Try again</button>
               </div>
+            </section>
+
+            <!-- Team · /team/<teamID>/ -->
+            <section class="view-panel view-team" data-view-panel="team" hidden>
+              <div class="team-hero">
+                <span class="team-crest" id="teamCrest" aria-hidden="true">FAL</span>
+                <div class="team-hero-copy">
+                  <div class="overline">Team</div>
+                  <h2 id="teamName">Falcons</h2>
+                  <p class="team-meta" id="teamMeta"></p>
+                </div>
+                <button class="round-btn" id="teamShareBtn" type="button" data-copy aria-label="Copy team link">
+                  <svg class="ico"><use href="#i-share"></use></svg>
+                </button>
+              </div>
+              <div class="page-body" id="teamBody"></div>
+            </section>
+
+            <!-- Player · /player/<playerID>/ -->
+            <section class="view-panel view-player" data-view-panel="player" hidden>
+              <div class="player-hero">
+                <span class="player-avatar" id="playerAvatar" aria-hidden="true">L</span>
+                <div class="player-hero-copy">
+                  <div class="overline">Player</div>
+                  <h2 id="playerName">Leo</h2>
+                  <p class="player-meta" id="playerMeta"></p>
+                </div>
+                <button class="round-btn" id="playerShareBtn" type="button" data-copy aria-label="Copy player link">
+                  <svg class="ico"><use href="#i-share"></use></svg>
+                </button>
+              </div>
+              <div class="page-body" id="playerBody"></div>
             </section>
           </div>
         </div>
@@ -502,10 +600,23 @@
     <video id="dialogVideo" controls playsinline preload="metadata" poster="assets/live-cover.jpg">
       <source src="assets/match-playback.mp4" type="video/mp4">
     </video>
+    <div class="dialog-actions" id="dialogActions"></div>
     <p class="dialog-note"><svg class="ico"><use href="#i-info"></use></svg> Clip playback is a local preview using the app's sample footage.</p>
   </dialog>
 
+  <dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="overline">XbotGo UniLink</div>
+        <h3 id="accountDialogTitle">Account</h3>
+      </div>
+      <button class="round-btn dark" id="accountDialogClose" type="button" aria-label="Close account"><svg class="ico"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="account-dialog-body" id="accountDialogBody"></div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
