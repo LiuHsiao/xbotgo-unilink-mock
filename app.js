@@ -348,6 +348,18 @@ function bindMatchText() {
       node.textContent = values[key];
     }
   });
+  // 2026-12-23 follow-up: team names on the Game page are links to that Team's
+  // UniLink page (same Team ID the team link uses). They were plain text before.
+  const teamLinks = [
+    ["home", match.homeTeamId || (match.teamIds && match.teamIds[0])],
+    ["away", match.awayTeamId || (match.teamIds && match.teamIds[1])]
+  ];
+  teamLinks.forEach(([key, teamId]) => {
+    if (!teamId || !TEAMS[teamId]) return;
+    $$(`[data-bind="${key}"]`).forEach((node) => {
+      node.innerHTML = `<a class="team-link" href="team/${encodeURIComponent(teamId)}/">${escapeHTML(values[key])}</a>`;
+    });
+  });
   document.title = `${match.title} · XbotGo UniLink`;
 }
 
@@ -1754,7 +1766,7 @@ function personalIntroHTML(candidates) {
     const accent = validAccent(profile.accent);
     return `
       <button class="candidate" type="button" data-action="choose-player" data-player-id="${escapeHTML(profile.id)}">
-        <span class="candidate-avatar" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</span>
+        <a class="candidate-avatar avatar-link" href="player/${encodeURIComponent(profile.id)}/" title="Open ${escapeHTML(profile.name)}'s Player UniLink page" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</a>
         <span class="candidate-copy">
           <strong>${escapeHTML(profile.name)}</strong>
           <span>${entry.number ? `#${escapeHTML(entry.number)} · ` : ""}${escapeHTML(entry.position || profile.position || "")}</span>
@@ -1828,7 +1840,7 @@ function personalFlowHTML(playerId) {
 
   const head = `
     <div class="personal-player-head">
-      <span class="candidate-avatar" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</span>
+      <a class="candidate-avatar avatar-link" href="player/${encodeURIComponent(playerId)}/" title="Open ${escapeHTML(profile.name)}'s Player UniLink page" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</a>
       <div><strong>${label}</strong><span>${escapeHTML(entry.position || profile.position || "")} · ${escapeHTML(profile.teamIds && TEAMS[profile.teamIds[0]] ? TEAMS[profile.teamIds[0]].name : "")}</span></div>
     </div>`;
 
@@ -2375,6 +2387,9 @@ function handleRequestSubmit(event) {
 }
 
 function onPersonalClick(event) {
+  // The avatar is an <a> to the Player UniLink page inside the candidate button.
+  // Let navigation happen instead of also choosing this player for a claim flow.
+  if (event.target.closest("a.avatar-link")) return;
   const target = event.target.closest("[data-action]");
   if (!target) return;
   const action = target.dataset.action;
@@ -2662,6 +2677,11 @@ function renderTeamPage() {
     <details class="team-roster">
       <summary>Roster <span>approved members only</span></summary>
       <p>Roster details are visible to approved team members. Ask the team organiser for access.</p>
+      ${(() => {
+        const members = Object.values(PLAYERS).filter((p) => (p.teamIds || []).includes(teamInfo.id));
+        if (!members.length) return "";
+        return `<ul class="team-player-links">${members.map((p) => `<li><a class="team-link" href="player/${encodeURIComponent(p.id)}/">${escapeHTML(p.name)}${p.number ? ` #${escapeHTML(p.number)}` : ""}</a></li>`).join("")}</ul>`;
+      })()}
     </details>
 
     <div class="page-foot">
@@ -2728,8 +2748,14 @@ function renderPlayerPage() {
   if (nameNode) nameNode.textContent = profile.name;
   const meta = $("#playerMeta");
   if (meta) {
-    const teamNames = (profile.teamIds || []).map((id) => (TEAMS[id] ? TEAMS[id].name : id)).filter(Boolean);
-    meta.textContent = [`#${profile.number}`, profile.position, teamNames.join(" · ")].filter(Boolean).join(" · ");
+    const teamLinks = (profile.teamIds || []).map((id) => TEAMS[id]
+      ? `<a class="team-link" href="team/${encodeURIComponent(id)}/">${escapeHTML(TEAMS[id].name)}</a>`
+      : escapeHTML(id)).filter(Boolean);
+    meta.innerHTML = [
+      `#${escapeHTML(profile.number)}`,
+      escapeHTML(profile.position),
+      ...teamLinks
+    ].filter(Boolean).join(" · ");
   }
   document.title = `${profile.name} · Player · XbotGo UniLink`;
 

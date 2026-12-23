@@ -2988,3 +2988,12 @@ a.team-game:hover { background: rgba(255, 255, 255, 0.055); border-color: rgba(2
   .claim-relation { grid-template-columns: 1fr; }
   .offer-facts { grid-template-columns: 1fr 1fr; }
 }
+
+
+/* ── 2026-12-23: team-name / player-avatar links to Team & Player UniLink ── */
+a.team-link { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
+a.team-link:hover, a.team-link:focus-visible { border-bottom-style: solid; }
+a.avatar-link { text-decoration: none; }
+a.avatar-link:hover { filter: brightness(1.15); }
+.team-player-links { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.team-player-links li { font-size: 13px; }
