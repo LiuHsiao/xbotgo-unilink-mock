@@ -145,10 +145,12 @@ map to a clip (`clipId`) are clickable and open that clip.
   chips) and **Key moments** (same chips, 2-column cards from `events`). Both
   rails filter from the match's own `clips` / `events`; an empty lane says
   “Nothing in this lane yet — switch back to All.”
-- **My Game** is the unchanged UniLink personal flow (`personalSection`, N01–N08):
-  the first fixed clip is a free preview; confirming the player unlocks the
-  offer for the remaining clips at $4.99 (mock order → ready). No new entitlement
-  logic was added.
+- **My Game** is the UniLink personal flow (`personalSection`, N01–N08):
+  the first fixed clip is a free preview. After “Yes, this is Leo” the confirmed
+  preview **stays visible and playable** above the paid list (1 + N: the free
+  clip + N unlockable clips, not N). The same kept-preview block is shown while
+  the order is verifying/paid/generating and after a refund; the ready state
+  lists all N + 1 unlocked clips. The rest of the entitlement logic is unchanged.
 - **Stats** mirrors the App's locked state: lock, “Get more highlight, technical
   report and match insights with ProSoccer SP”, ✦ Go ProSoccer SP (mock toast).
 - Ask Agent (mock toast), copy/share and Save recap stay. `analysis: false`

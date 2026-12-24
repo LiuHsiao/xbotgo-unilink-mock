@@ -2009,6 +2009,23 @@ function flowBackHTML() {
   return `<button class="text-btn personal-back" type="button" data-action="choose-back">← All players</button>`;
 }
 
+function personalPreviewBlockHTML(clip, label = "Free preview") {
+  if (!clip) return "";
+  return `
+    <div class="kept-preview">
+      <div class="kept-preview-head">
+        <span class="overline">${escapeHTML(label)}</span>
+        <span class="kept-badge">Included</span>
+      </div>
+      <button class="trial-clip" type="button" data-action="play-personal" data-clip-id="${escapeHTML(clip.id)}">
+        <img src="${escapeHTML(clip.thumb)}" alt="">
+        <span class="trial-clip-shade"></span>
+        <span class="trial-clip-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+        <span class="trial-clip-copy"><strong>${escapeHTML(clip.title)}</strong><span>${escapeHTML(clip.minute || "")}${clip.minute ? " · " : ""}${escapeHTML(clip.duration || "")}</span></span>
+      </button>
+    </div>`;
+}
+
 function personalFlowHTML(playerId) {
   const account = currentAccount();
   const profile = PLAYERS[playerId];
@@ -2132,8 +2149,8 @@ function personalFlowHTML(playerId) {
           ${head}
           <div class="overline">Confirmed</div>
           <h3>That’s ${name}’s only clip from this match</h3>
-          <p class="personal-lede">With just one highlight there’s nothing more to buy. The clip above is free to replay.</p>
-          <button class="btn-primary" type="button" data-action="play-personal" data-clip-id="${escapeHTML(clips[0].id)}">Replay the clip</button>
+          <p class="personal-lede">With just one highlight there’s nothing more to buy. Your confirmed clip stays included and free to replay.</p>
+          ${personalPreviewBlockHTML(clips[0])}
           <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
         </div>`;
     }
@@ -2143,7 +2160,8 @@ function personalFlowHTML(playerId) {
         ${head}
         <div class="overline">Confirmed</div>
         <h3>${name}’s other highlights</h3>
-        <p class="personal-lede">Your free preview is unlocked. There ${rest.length === 1 ? "is" : "are"} <strong>${rest.length}</strong> more clip${rest.length === 1 ? "" : "s"} from this match.</p>
+        <p class="personal-lede">Your confirmed free preview stays included below. Unlock <strong>${rest.length}</strong> more clip${rest.length === 1 ? "" : "s"} from this match.</p>
+        ${personalPreviewBlockHTML(clips[0])}
         <ol class="offer-list">
           ${rest.map((clip) => `<li><span>${escapeHTML(clip.title)}</span><span>${escapeHTML(clip.duration || "")}</span></li>`).join("")}
         </ol>
@@ -2169,6 +2187,7 @@ function personalFlowHTML(playerId) {
         <div class="overline">Refunded</div>
         <h3>This order was refunded</h3>
         <p class="personal-lede">Your free preview stays available; the paid clips are locked again. The order record is kept on this account.</p>
+        ${personalPreviewBlockHTML(clips[0])}
         <button class="btn-ghost" type="button" data-action="buy">Unlock ${clips.length - 1} more clip${clips.length - 1 === 1 ? "" : "s"} again · ${priceLabel()}</button>
         <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
       </div>`;
@@ -2214,6 +2233,7 @@ function personalFlowHTML(playerId) {
         <div class="overline">Order #${escapeHTML(order.id.slice(-6))}</div>
         <h3>${copy[0]}</h3>
         <p class="personal-lede">${copy[1]}</p>
+        ${personalPreviewBlockHTML(clips[0], "Free preview · still yours")}
         <div class="order-progress" aria-hidden="true"><span style="width:${percent}%"></span></div>
         <div class="order-line"><span>${priceLabel()} USD</span><span>${percent}%</span></div>
         <button class="btn-ghost" type="button" data-action="order-advance" data-order-id="${escapeHTML(order.id)}">Check order status</button>
