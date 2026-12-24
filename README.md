@@ -134,8 +134,30 @@ map to a clip (`clipId`) are clickable and open that clip.
   (personal section, player page, receipt).
 - Recap media follows `media.state`: uploading / processing (with %) /
   failed / none each show their own card and no play button. When the recap is
-  ready the full-match video comes first; Top moments and analysis follow.
-  `analysis: false` hides the analysis card and the Find My Highlights entry.
+  ready the page mirrors the App match detail: cover → league → crested score →
+  date → Ask Agent → **My Game / Game Replay / Stats** tabs.
+
+### Game detail content (2026-12-24, mirrors App match detail)
+
+- **Game Replay** is free after the sign-in + content-access gate: Game Play
+  (Find My Highlights entry, Intelligent Replay / Full playback toggle, 05:32 /
+  46:11 poster), **Highlights** (All / Goals / Attacks / Defense / Penalties
+  chips) and **Key moments** (same chips, 2-column cards from `events`). Both
+  rails filter from the match's own `clips` / `events`; an empty lane says
+  “Nothing in this lane yet — switch back to All.”
+- **My Game** is the unchanged UniLink personal flow (`personalSection`, N01–N08):
+  the first fixed clip is a free preview; confirming the player unlocks the
+  offer for the remaining clips at $4.99 (mock order → ready). No new entitlement
+  logic was added.
+- **Stats** mirrors the App's locked state: lock, “Get more highlight, technical
+  report and match insights with ProSoccer SP”, ✦ Go ProSoccer SP (mock toast).
+- Ask Agent (mock toast), copy/share and Save recap stay. `analysis: false`
+  hides the Find My Highlights entry and the personal section; no clips shows
+  the empty lane and the video poster still works. Every game-specific label
+  (league, date, crest, score, clips, moments) comes from this match only.
+- Verified via CDP at 430px: signed-out gate, signed-in tabs, chip counts
+  (3 highlights / 5 moments), playback toggle, clip dialog from Highlights,
+  My Game flow, Find My Highlights → My Game, sign out → gate. No console errors.
 - Share copies only the canonical game link. **Save recap** only appears when
   this game allows downloads and the media is ready; its filename matches this
   game. Saving is not tied to a personal unlock.

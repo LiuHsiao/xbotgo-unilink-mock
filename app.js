@@ -1215,6 +1215,186 @@ function renderStats() {
     </div>`).join("");
 }
 
+/* ── Game detail: same content as the App match detail page ── */
+
+const GD_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "goals", label: "Goals" },
+  { id: "attacks", label: "Attacks" },
+  { id: "defense", label: "Defense" },
+  { id: "penalties", label: "Penalties" }
+];
+
+let gdTab = null;
+let gdPlayback = "intelligent";
+let gdHighlightFilter = "all";
+let gdMomentFilter = "all";
+
+function gdCategoryForText(text) {
+  const value = String(text || "").toLowerCase();
+  if (/penalt/.test(value)) return "penalties";
+  if (/goal/.test(value)) return "goals";
+  if (/defen|save|block|final five|final ten/.test(value)) return "defense";
+  if (/attack|chance|assist|best moment|build/.test(value)) return "attacks";
+  return null;
+}
+
+function gdHighlights() {
+  return (match.clips || []).map((clip, index) => ({
+    ...clip,
+    index,
+    replayCategory: clip.replayCategory || gdCategoryForText(clip.title),
+    duration: (String(clip.meta || "").match(/\d+:\d+/) || [""])[0]
+  }));
+}
+
+function gdKeyMoments() {
+  return (match.events || []).map((event, index) => {
+    const located = event.clipId ? locateClip(event.clipId) : null;
+    const clips = match.clips || [];
+    const fallback = clips.length ? clips[index % clips.length] : null;
+    const rawType = String(event.type || "").toLowerCase();
+    return {
+      ...event,
+      index,
+      replayCategory: gdCategoryForText(`${event.title} ${event.detail || ""}`),
+      thumb: (located && located.clip && located.clip.thumb) || (fallback && fallback.thumb) || "assets/live-cover.jpg",
+      badge: rawType === "goal" ? "Goal" : (event.type ? event.type.charAt(0).toUpperCase() + event.type.slice(1) : "Moment")
+    };
+  });
+}
+
+function gdChipsHTML(attr, selected) {
+  return GD_FILTERS.map((item) => `
+    <button class="gd-chip${selected === item.id ? " is-active" : ""}" type="button" ${attr}="${item.id}" aria-pressed="${selected === item.id ? "true" : "false"}">${escapeHTML(item.label)}</button>`).join("");
+}
+
+function gdSetTab(tab) {
+  if (!["mygame", "replay", "stats"].includes(tab)) tab = "replay";
+  gdTab = tab;
+  $$("[data-gd-tab]").forEach((button) => {
+    const active = button.dataset.gdTab === tab;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  $$("[data-gd-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.gdPanel !== tab;
+  });
+}
+
+function gdSetPlayback(mode) {
+  gdPlayback = mode === "full" ? "full" : "intelligent";
+  $$("[data-replay-mode]").forEach((button) => {
+    const active = button.dataset.replayMode === gdPlayback;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const duration = gdPlayback === "full" ? "46:11" : "05:32";
+  const durationNode = $("#gdReplayDuration");
+  if (durationNode) durationNode.textContent = duration;
+  const replay = $("#gdReplayVideo");
+  if (replay) {
+    replay.dataset.clipTitle = gdPlayback === "full" ? "Full playback" : "Intelligent Replay";
+    replay.dataset.clipMeta = `${match.title} · ${duration}`;
+  }
+}
+
+function gdRenderHighlights() {
+  const chips = $("#gdHighlightChips");
+  const rail = $("#gdHighlightRail");
+  const count = $("#gdHighlightCount");
+  if (!chips || !rail) return;
+
+  chips.innerHTML = gdChipsHTML("data-gd-hl", gdHighlightFilter);
+  const all = gdHighlights();
+  const list = all.filter((clip) => gdHighlightFilter === "all" || clip.replayCategory === gdHighlightFilter);
+  if (count) count.textContent = `${list.length} ${list.length === 1 ? "clip" : "clips"}`;
+
+  if (!list.length) {
+    rail.innerHTML = `<p class="gd-empty">Nothing in this lane yet — switch back to All.</p>`;
+    return;
+  }
+
+  rail.innerHTML = list.map((clip) => `
+    <button class="gd-hl-card" type="button" data-clip-title="${escapeHTML(clip.title)}" data-clip-meta="${escapeHTML(match.title)}${clip.duration ? ` · ${escapeHTML(clip.duration)}` : ""}">
+      <span class="gd-hl-thumb">
+        <img src="${escapeHTML(clip.thumb || "assets/live-cover.jpg")}" alt="">
+        <span class="gd-hl-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+        ${clip.duration ? `<span class="gd-hl-duration">${escapeHTML(clip.duration)}</span>` : ""}
+      </span>
+      <strong>${escapeHTML(clip.title)}</strong>
+      <small>${escapeHTML(clip.meta || "")}</small>
+    </button>`).join("");
+}
+
+function gdRenderMoments() {
+  const chips = $("#gdMomentChips");
+  const grid = $("#gdMoments");
+  const count = $("#gdMomentCount");
+  if (!chips || !grid) return;
+
+  chips.innerHTML = gdChipsHTML("data-gd-moment", gdMomentFilter);
+  const all = gdKeyMoments();
+  const list = all.filter((moment) => gdMomentFilter === "all" || moment.replayCategory === gdMomentFilter);
+  if (count) count.textContent = `${list.length} ${list.length === 1 ? "clip" : "clips"}`;
+
+  if (!list.length) {
+    grid.innerHTML = `<p class="gd-empty">Nothing in this lane yet — switch back to All.</p>`;
+    return;
+  }
+
+  grid.innerHTML = list.map((moment) => `
+    <button class="gd-moment is-${escapeHTML(moment.type || "moment")}" type="button" data-clip-title="${escapeHTML(moment.title)}" data-clip-meta="${escapeHTML(moment.detail || match.title)}">
+      <img src="${escapeHTML(moment.thumb)}" alt="">
+      <span class="gd-moment-shade"></span>
+      <span class="gd-moment-badge">${escapeHTML(moment.badge)}</span>
+      <span class="gd-moment-caption">${escapeHTML(moment.minute)} · ${escapeHTML(moment.title)}</span>
+    </button>`).join("");
+}
+
+function renderGameDetail() {
+  if (!match) return;
+  const homeId = match.homeTeamId || (match.teamIds && match.teamIds[0]);
+  const awayId = match.awayTeamId || (match.teamIds && match.teamIds[1]);
+  const home = TEAMS[homeId] || {};
+  const away = TEAMS[awayId] || {};
+
+  const league = $("#gdLeague");
+  if (league) league.textContent = home.league || away.league || "Match";
+  const date = $("#gdDate");
+  if (date) date.textContent = match.dateLabel || match.dateShort || "";
+
+  const homeCrest = $("#gdHomeCrest");
+  if (homeCrest) {
+    homeCrest.textContent = (home.initials || initials(match.home) || "?").slice(0, 1);
+    homeCrest.style.color = home.accent || "#e9f2e9";
+    homeCrest.style.borderColor = hexToRgba(home.accent || "#ffffff", 0.55);
+    homeCrest.style.background = hexToRgba(home.accent || "#ffffff", 0.1);
+  }
+  const awayCrest = $("#gdAwayCrest");
+  if (awayCrest) {
+    awayCrest.textContent = (away.initials || initials(match.away) || "?").slice(0, 1);
+    awayCrest.style.color = away.accent || "#e9f2e9";
+    awayCrest.style.borderColor = hexToRgba(away.accent || "#ffffff", 0.55);
+    awayCrest.style.background = hexToRgba(away.accent || "#ffffff", 0.1);
+  }
+
+  const find = $("#gdFindHighlights");
+  if (find) find.hidden = !match.analysis;
+
+  if (!gdTab) gdTab = "replay";
+  gdSetTab(gdTab);
+  gdSetPlayback(gdPlayback);
+  gdRenderHighlights();
+  gdRenderMoments();
+}
+
+function gdOpenMyHighlights() {
+  gdSetTab("mygame");
+  const host = $("#personalSection");
+  if (host) window.setTimeout(() => host.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+}
+
 /* ── Recap gate: mock OTP sign-in ─────────────────────────── */
 
 function generateOtpCode() {
@@ -1275,6 +1455,7 @@ function applyRecapAuth() {
   if (noAccessChannel) noAccessChannel.textContent = authed ? account.masked : "";
 
   if (allowed) {
+    renderGameDetail();
     renderRecapProgress();
     renderPersonalSection();
   } else {
@@ -2958,6 +3139,20 @@ function wireEvents() {
   $("#personalSection")?.addEventListener("click", onPersonalClick);
   $("#personalSection")?.addEventListener("submit", (event) => {
     if (event.target && event.target.id === "claimRequestForm") handleRequestSubmit(event);
+  });
+
+  document.addEventListener("click", (event) => {
+    const gdTabButton = event.target.closest("[data-gd-tab]");
+    if (gdTabButton) { gdSetTab(gdTabButton.dataset.gdTab); return; }
+    const playbackMode = event.target.closest("[data-replay-mode]");
+    if (playbackMode) { gdSetPlayback(playbackMode.dataset.replayMode); return; }
+    const highlightChip = event.target.closest("[data-gd-hl]");
+    if (highlightChip) { gdHighlightFilter = highlightChip.dataset.gdHl; gdRenderHighlights(); return; }
+    const momentChip = event.target.closest("[data-gd-moment]");
+    if (momentChip) { gdMomentFilter = momentChip.dataset.gdMoment; gdRenderMoments(); return; }
+    if (event.target.closest("#gdFindHighlights")) { gdOpenMyHighlights(); return; }
+    if (event.target.closest("#gdAskAgent")) { showToast("Ask Agent is available in the XbotGo app."); return; }
+    if (event.target.closest("#gdGoPro")) { showToast("ProSoccer SP is available in the XbotGo app."); return; }
   });
   $("#playerBody")?.addEventListener("click", onPlayerClick);
   $("#teamBody")?.addEventListener("change", onTeamBodyChange);
