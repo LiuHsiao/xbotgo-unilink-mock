@@ -7,9 +7,11 @@
   <meta name="description" content="XbotGo UniLink — check in, watch live, and see analysis and video from one match-day link.">
   <meta property="og:title" content="XbotGo UniLink · Match day">
   <meta property="og:description" content="One link for check-in, live and match recap.">
+  <meta property="og:image" content="assets/xbotgo-logo.png">
   <meta property="og:type" content="website">
   <title>XbotGo UniLink</title>
   <base id="appBase" href="/">
+  <link id="unilinkStylesheet" rel="stylesheet">
   <script>
     (function () {
       var base = /^\/xbotgo-unilink-mock(\/|$)/.test(location.pathname)
@@ -17,9 +19,9 @@
         : "/";
       window.XBOTGO_BASE_PATH = base;
       document.getElementById("appBase").setAttribute("href", base);
+      document.getElementById("unilinkStylesheet").setAttribute("href", base + "styles.css");
     })();
   </script>
-  <link rel="stylesheet" href="styles.css">
 </head>
 <body data-stage="checkin">
   <svg class="svg-sprite" aria-hidden="true">
@@ -47,7 +49,7 @@
 
   <header class="site-head">
     <a class="brand" href="./" aria-label="XbotGo UniLink home">
-      <img src="assets/xbotgo-logo.png" alt="XbotGo">
+      <img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo">
       <span class="brand-divider"></span>
       <span class="brand-word">UniLink</span>
     </a>
@@ -158,7 +160,7 @@
           <div class="page">
             <div class="recipient-head" id="recipientHead" hidden>
               <a class="recipient-brand" href="./" aria-label="XbotGo UniLink home">
-                <img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span>
+                <img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span>
               </a>
               <button class="account-chip" id="accountChip" type="button">Sign in</button>
             </div>
@@ -167,7 +169,7 @@
               <div class="hero hero-checkin">
                 <div class="hero-shade"></div>
                 <div class="hero-top">
-                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <span class="hero-brand"><img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
                   <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
                 </div>
                 <div class="hero-copy">
@@ -185,14 +187,15 @@
                   <div class="overline">Match check-in</div>
                   <h3>Coming to the match?</h3>
                   <p class="checkin-entry-lede">Check-in is optional. Tap below to find your player, add one contact and get match-day updates.</p>
+                  <p class="checkin-entry-purpose" id="checkinPurpose">Match check-in and match-day updates for this game only.</p>
                   <p class="checkin-entry-note" id="checkinNotice" hidden></p>
                   <button class="btn-primary" id="checkinEntryBtn" type="button">Check in</button>
                   <p class="checkin-entry-help">Just browsing? Kickoff time and venue are above — no sign-in needed.</p>
                 </div>
                 <div class="checkin-closed" id="checkinCancelled" hidden>
                   <span class="unavailable-icon"><svg class="ico"><use href="#i-info"></use></svg></span>
-                  <h3>This match was cancelled</h3>
-                  <p>Check-in is closed. Match details stay here so you can still see what was scheduled.</p>
+                  <h3 id="checkinClosedTitle">This match was cancelled</h3>
+                  <p id="checkinClosedText">Check-in is closed. Match details stay here so you can still see what was scheduled.</p>
                 </div>
                 <div class="checkin-sheet" id="checkinSheet" hidden>
                 <div class="checkin-summary">
@@ -204,7 +207,7 @@
                     <span class="count-pill" id="countPill">2 / 3</span>
                   </div>
                   <div class="progress" aria-hidden="true"><span id="progressFill" style="width:66.7%"></span></div>
-                  <p class="summary-note">Tap your name and add one contact to check in — or add your details below.</p>
+                  <p class="summary-note">Tap a player to add one parent or guardian contact. Another guardian can add their own contact for the same player.</p>
                 </div>
 
                 <div class="section-head">
@@ -238,6 +241,7 @@
                   Not on the list? Add your details
                   <svg class="ico arrow-ico"><use href="#i-arrow"></use></svg>
                 </button>
+                <p class="checkin-add-note fineprint" id="checkinAddNote" hidden></p>
 
                 <form class="new-player-form" id="newPlayerForm" data-form-mode="new" novalidate>
                   <div class="form-head">
@@ -262,11 +266,11 @@
                         <option value="FWD">Forward</option>
                       </select>
                     </label>
-                    <label class="field" id="contactField"><span>Email or phone <span class="req" aria-hidden="true">*</span></span><input name="contact" id="contactInput" type="text" inputmode="email" autocomplete="email" placeholder="Email or +1 555 0192" required aria-describedby="contactError contactHint"><span class="field-error" id="contactError" role="alert" hidden></span></label>
+                    <label class="field" id="contactField"><span id="contactFieldLabel">Email or phone</span> <span class="req" aria-hidden="true">*</span><input name="contact" id="contactInput" type="text" inputmode="email" autocomplete="email" placeholder="Email or +1 555 0192" required aria-describedby="contactError contactHint"><span class="field-error" id="contactError" role="alert" hidden></span></label>
                   </div>
                   <p class="field-hint" id="contactHint">Use one contact only: an email, or a phone number with country code.</p>
                   <div class="consent-block">
-                    <p class="consent-disclosure">Checking in creates an XbotGo account or uses your existing one. If personal highlights are available, watch one clip free. Confirm it’s you, then choose whether to buy the rest.</p>
+                    <p class="consent-disclosure">Checking in creates an XbotGo account or uses your existing one. It is for this match only: match-day check-in and updates. If personal highlights are available, you can verify a claim and watch one fixed preview clip free; extra clips are checked separately and aren’t sold in this mock.</p>
                     <label class="consent-row">
                       <input type="checkbox" id="consentCheck" name="consent" aria-describedby="consentError">
                       <span class="consent-box" aria-hidden="true"><svg class="ico"><use href="#i-check"></use></svg></span>
@@ -299,12 +303,12 @@
             <!-- 02 · LIVE -->
             <section class="stage-panel stage-live" data-stage-panel="live" hidden>
               <div class="live-player" id="livePlayer" data-playing="false">
-                <video id="liveVideo" muted playsinline preload="metadata" poster="assets/live-cover.jpg">
-                  <source src="assets/match-playback.mp4" type="video/mp4">
+                <video id="liveVideo" muted playsinline preload="metadata" data-asset-poster="assets/live-cover.jpg">
+                  <source data-asset-src="assets/match-playback.mp4" type="video/mp4">
                 </video>
                 <div class="live-shade"></div>
                 <div class="hero-top live-top">
-                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <span class="hero-brand"><img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
                   <div class="live-top-actions">
                     <span class="live-pill" id="livePill"><span class="pulse-dot"></span> LIVE</span>
                     <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
@@ -330,7 +334,7 @@
                 </div>
               </div>
 
-              <div class="page-body">
+              <div class="page-body" id="liveBody">
                 <div class="live-heading">
                   <div>
                     <div class="overline">In the match</div>
@@ -373,7 +377,7 @@
               <div class="hero hero-recap">
                 <div class="hero-shade"></div>
                 <div class="hero-top">
-                  <span class="hero-brand"><img src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                  <span class="hero-brand"><img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
                   <button class="round-btn recap-share" type="button" data-copy aria-label="Copy UniLink" hidden><svg class="ico"><use href="#i-share"></use></svg></button>
                 </div>
                 <div class="hero-copy">
@@ -450,7 +454,7 @@
                         <h2>This recap isn’t shared with this account</h2>
                       </div>
                     </div>
-                    <p class="gate-lede">You’re signed in as <strong id="noAccessChannel"></strong>, but this match was shared with team members only. Sign in with the account that was given access, or ask the organiser to share it.</p>
+                    <p class="gate-lede">You’re signed in as <strong id="noAccessChannel"></strong>, but this match hasn’t been shared with this account. Sign in with the account that was given access, or ask the organiser to share it.</p>
                     <div class="gate-actions">
                       <button class="btn-primary" id="noAccessSwitch" type="button">Switch account</button>
                       <button class="text-btn" id="noAccessSignOut" type="button">Sign out</button>
@@ -463,6 +467,20 @@
                 </div>
               </div>
 
+              <div class="recap-personal-only" id="myGameOnly" hidden>
+                <div class="page-body">
+                  <div class="recap-session">
+                    <span><svg class="ico"><use href="#i-lock"></use></svg> Signed in as <strong id="myGameOnlyChannel"></strong></span>
+                    <span class="recap-session-actions">
+                      <button class="text-btn" id="myGameOnlySwitch" type="button">Switch account</button>
+                      <button class="text-btn" id="myGameOnlySignOut" type="button">Sign out</button>
+                    </span>
+                  </div>
+                  <p class="mygame-only-note">Your account has My Game access for this match only. The full recap isn’t included for this account.</p>
+                  <div class="personal-section" id="personalOnlySection" hidden></div>
+                </div>
+              </div>
+
               <div class="recap-full" id="recapFull" hidden>
                 <div class="page-body">
                   <div class="recap-session">
@@ -472,62 +490,103 @@
                       <button class="text-btn" id="recapSignOut" type="button">Sign out</button>
                     </span>
                   </div>
-                  <div class="recap-heading">
-                    <div>
-                      <div class="overline">Post-match</div>
-                      <h2>Match recap</h2>
-                    </div>
-                    <span class="ready-pill" id="recapReadyPill"><span class="dot"></span> Ready to watch</span>
-                  </div>
-                  <p class="recap-lede">All the key moments from <span data-bind="title"></span> — highlights, stats and how it was won.</p>
 
                   <div class="recap-progress" id="recapProgress" hidden></div>
+
                   <div id="recapContent">
-                  <button class="feature-video" type="button" data-clip-title="Match highlights" data-clip-meta="Falcons vs Lions · 1:30">
-                    <img src="assets/live-cover.jpg" alt="Match highlights">
-                    <span class="feature-shade"></span>
-                    <span class="feature-play"><svg class="ico"><use href="#i-play"></use></svg></span>
-                    <span class="feature-copy">
-                      <span>Match highlights · 1:30</span>
-                      <strong>Watch the match recap</strong>
-                    </span>
-                  </button>
-
-                  <div class="personal-section" id="personalSection" hidden></div>
-
-                  <div class="section-head" id="clipSectionHead">
-                    <h3>Top moments</h3>
-                    <span class="section-side" id="clipCount">3 clips</span>
-                  </div>
-                  <div class="clip-list" id="clipList"></div>
-
-                  <div class="analysis-card" id="analysisCard">
-                    <div class="analysis-head">
-                      <div class="analysis-title">
-                        <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
-                        <div>
-                          <div class="overline">XbotGo AI</div>
-                          <h3>Match analysis</h3>
-                        </div>
+                    <!-- App match-detail parity: cover → league → score → Ask Agent → tabs -->
+                    <div class="gd-hero" id="gdHero">
+                      <div class="gd-hero-top">
+                        <span class="hero-brand"><img data-asset-src="assets/xbotgo-logo.png" alt="XbotGo"><span>UniLink</span></span>
+                        <button class="round-btn" type="button" data-copy aria-label="Copy UniLink"><svg class="ico"><use href="#i-share"></use></svg></button>
                       </div>
-                      <span class="ai-pill">AI recap</span>
                     </div>
-                    <ul class="insight-list" id="insightList"></ul>
-                    <div class="stat-legend">
-                      <span><i class="team-dot home"></i><span data-bind="home"></span></span>
-                      <span><i class="team-dot away"></i><span data-bind="away"></span></span>
-                    </div>
-                    <div class="stat-list" id="statList"></div>
-                  </div>
 
-                  <div class="recap-actions">
-                    <button class="btn-primary" type="button" data-copy>
-                      <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
+                    <div class="gd-identity">
+                      <div class="gd-league" id="gdLeague">Premier League</div>
+                      <div class="gd-score-row">
+                        <span class="gd-crest" id="gdHomeCrest">F</span>
+                        <span class="gd-score"><strong data-bind="homeScore"></strong><em>–</em><strong data-bind="awayScore"></strong></span>
+                        <span class="gd-crest" id="gdAwayCrest">L</span>
+                      </div>
+                      <div class="gd-teamnames"><span data-bind="home"></span><span data-bind="away"></span></div>
+                      <div class="gd-date"><svg class="ico"><use href="#i-clock"></use></svg><span id="gdDate"></span></div>
+                    </div>
+
+                    <button class="gd-ask" id="gdAskAgent" type="button">
+                      <span class="gd-ask-icon"><svg class="ico"><use href="#i-spark"></use></svg></span>
+                      <span class="gd-ask-copy">
+                        <strong>Ask Agent</strong>
+                        <small>How did I play after moving to midfield?</small>
+                      </span>
+                      <svg class="ico gd-ask-go"><use href="#i-chevron"></use></svg>
                     </button>
-                    <a class="btn-ghost" id="saveRecapBtn" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
-                      <svg class="ico"><use href="#i-download"></use></svg> Save recap
-                    </a>
-                  </div>
+
+                    <div class="gd-tabbar" role="tablist" aria-label="Match details">
+                      <button class="gd-tab" type="button" role="tab" data-gd-tab="mygame" aria-selected="false">My Game</button>
+                      <button class="gd-tab is-active" type="button" role="tab" data-gd-tab="replay" aria-selected="true">Game Replay</button>
+                      <button class="gd-tab" type="button" role="tab" data-gd-tab="stats" aria-selected="false">Stats</button>
+                    </div>
+
+                    <!-- Game Replay: free after sign-in + content access -->
+                    <div class="gd-panel" data-gd-panel="replay" role="tabpanel">
+                      <div class="section-head gd-first-head"><h3>Game Play</h3></div>
+
+                      <button class="gd-find" id="gdFindHighlights" type="button">
+                        <span class="gd-find-icon"><svg class="ico"><use href="#i-users"></use></svg></span>
+                        <span class="gd-find-copy">
+                          <strong>Find My Highlights</strong>
+                          <small>Pick your frame to see the moments you're in. Watching doesn't require claiming.</small>
+                        </span>
+                        <svg class="ico gd-find-go"><use href="#i-chevron"></use></svg>
+                      </button>
+
+                      <div class="gd-playmodes" role="group" aria-label="Replay mode">
+                        <button class="gd-playmode is-active" type="button" data-replay-mode="intelligent" aria-pressed="true">
+                          <svg class="ico"><use href="#i-spark"></use></svg> Intelligent Replay
+                        </button>
+                        <button class="gd-playmode" type="button" data-replay-mode="full" aria-pressed="false">Full playback</button>
+                      </div>
+
+                      <button class="gd-replay-video" id="gdReplayVideo" type="button" data-clip-title="Intelligent Replay" data-clip-meta="Game Replay · 05:32">
+                        <img data-asset-src="assets/live-cover.jpg" alt="Game Replay">
+                        <span class="gd-replay-shade"></span>
+                        <span class="gd-replay-play"><svg class="ico"><use href="#i-play"></use></svg></span>
+                        <span class="gd-replay-duration" id="gdReplayDuration">05:32</span>
+                      </button>
+
+                      <div class="section-head gd-head-gap"><h3>Highlights</h3><span class="section-side" id="gdHighlightCount"></span></div>
+                      <div class="gd-chips" id="gdHighlightChips"></div>
+                      <div class="gd-highlight-rail" id="gdHighlightRail"></div>
+
+                      <div class="section-head gd-head-gap"><h3>Key moments</h3><span class="section-side" id="gdMomentCount"></span></div>
+                      <div class="gd-chips" id="gdMomentChips"></div>
+                      <div class="gd-moments" id="gdMoments"></div>
+                    </div>
+
+                    <!-- My Game: the existing UniLink personal flow (one free clip; pay for more) -->
+                    <div class="gd-panel" data-gd-panel="mygame" role="tabpanel" hidden>
+                      <div class="section-head gd-first-head"><h3>My Game</h3></div>
+                      <div class="personal-section" id="personalSection" hidden></div>
+                    </div>
+
+                    <!-- Stats: locked in the App unless ProSoccer SP is unlocked -->
+                    <div class="gd-panel" data-gd-panel="stats" role="tabpanel" hidden>
+                      <div class="gd-stats-locked">
+                        <span class="gd-stats-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+                        <p>Get more highlight, technical report and match insights with ProSoccer SP</p>
+                        <button class="gd-pro-btn" id="gdGoPro" type="button">Go ProSoccer SP</button>
+                      </div>
+                    </div>
+
+                    <div class="recap-actions">
+                      <button class="btn-primary" type="button" data-copy>
+                        <svg class="ico"><use href="#i-link"></use></svg> Share UniLink
+                      </button>
+                      <a class="btn-ghost" id="saveRecapBtn" href="assets/match-playback.mp4" download="Falcons-vs-Lions-recap.mp4">
+                        <svg class="ico"><use href="#i-download"></use></svg> Save recap
+                      </a>
+                    </div>
                   </div>
 
                   <div class="page-foot">
@@ -552,14 +611,14 @@
 
             <!-- Team · /team/<teamID>/ -->
             <section class="view-panel view-team" data-view-panel="team" hidden>
-              <div class="team-hero">
-                <span class="team-crest" id="teamCrest" aria-hidden="true">FAL</span>
+              <div class="team-hero" id="teamHero" hidden>
+                <span class="team-crest" id="teamCrest" aria-hidden="true"></span>
                 <div class="team-hero-copy">
                   <div class="overline">Team</div>
-                  <h2 id="teamName">Falcons</h2>
+                  <h2 id="teamName"></h2>
                   <p class="team-meta" id="teamMeta"></p>
                 </div>
-                <button class="round-btn" id="teamShareBtn" type="button" data-copy aria-label="Copy team link">
+                <button class="round-btn" id="teamShareBtn" type="button" data-copy aria-label="Copy team link" hidden>
                   <svg class="ico"><use href="#i-share"></use></svg>
                 </button>
               </div>
@@ -568,11 +627,11 @@
 
             <!-- Player · /player/<playerID>/ -->
             <section class="view-panel view-player" data-view-panel="player" hidden>
-              <div class="player-hero">
-                <span class="player-avatar" id="playerAvatar" aria-hidden="true">L</span>
+              <div class="player-hero" id="playerHero" hidden>
+                <span class="player-avatar" id="playerAvatar" aria-hidden="true"></span>
                 <div class="player-hero-copy">
                   <div class="overline">Player</div>
-                  <h2 id="playerName">Leo</h2>
+                  <h2 id="playerName"></h2>
                   <p class="player-meta" id="playerMeta"></p>
                 </div>
                 <button class="round-btn" id="playerShareBtn" type="button" data-copy aria-label="Copy player link">
@@ -597,8 +656,8 @@
       </div>
       <button class="round-btn dark" id="dialogClose" type="button" aria-label="Close clip"><svg class="ico"><use href="#i-close"></use></svg></button>
     </div>
-    <video id="dialogVideo" controls playsinline preload="metadata" poster="assets/live-cover.jpg">
-      <source src="assets/match-playback.mp4" type="video/mp4">
+    <video id="dialogVideo" controls playsinline preload="metadata" data-asset-poster="assets/live-cover.jpg">
+      <source data-asset-src="assets/match-playback.mp4" type="video/mp4">
     </video>
     <div class="dialog-actions" id="dialogActions"></div>
     <p class="dialog-note"><svg class="ico"><use href="#i-info"></use></svg> Clip playback is a local preview using the app's sample footage.</p>
@@ -616,7 +675,26 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+  <script>
+    (function () {
+      var base = window.XBOTGO_BASE_PATH || "/";
+      document.querySelectorAll("[data-asset-src]").forEach(function (node) {
+        node.setAttribute("src", base + node.getAttribute("data-asset-src"));
+      });
+      document.querySelectorAll("[data-asset-poster]").forEach(function (node) {
+        node.setAttribute("poster", base + node.getAttribute("data-asset-poster"));
+      });
+      function loadScript(path) {
+        return new Promise(function (resolve, reject) {
+          var script = document.createElement("script");
+          script.src = base + path;
+          script.onload = resolve;
+          script.onerror = reject;
+          document.body.appendChild(script);
+        });
+      }
+      loadScript("data.js").then(function () { return loadScript("app.js"); });
+    })();
+  </script>
 </body>
 </html>

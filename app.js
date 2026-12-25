@@ -7,6 +7,15 @@ const MATCHES = UNILINK_SEED.MATCHES;
 const TEAMS = UNILINK_SEED.TEAMS;
 const PLAYERS = UNILINK_SEED.PLAYERS;
 const DEMO_ACCOUNTS = UNILINK_SEED.DEMO_ACCOUNTS || [];
+const ACCOUNTS = UNILINK_SEED.ACCOUNTS || [];
+const TEAM_ROLES = UNILINK_SEED.TEAM_ROLES || [];
+const TEAM_INVITES = UNILINK_SEED.TEAM_INVITES || [];
+const TEAM_ROSTERS = UNILINK_SEED.TEAM_ROSTERS || {};
+const PUBLICATIONS = UNILINK_SEED.PUBLICATIONS || [];
+const CONTENT_GRANTS = UNILINK_SEED.CONTENT_GRANTS || [];
+const PLAYER_GRANTS = UNILINK_SEED.PLAYER_GRANTS || [];
+const SEED_CLAIMS = UNILINK_SEED.SEED_CLAIMS || [];
+const ENTRY_HIGHLIGHTS = UNILINK_SEED.ENTRY_HIGHLIGHTS || {};
 
 const STAGES = ["checkin", "live", "postgame"];
 const STAGE_LABELS = { checkin: "Check-in", live: "Live", postgame: "Recap" };
@@ -20,9 +29,12 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
 const ACCENTS = ["#b8f44c", "#65aaff", "#ffb45a", "#ff82b2", "#c79cff"];
-const STORAGE_PREFIX = "xbotgo-unilink-mock:v1:";
-const PERSONAL_KEY = "xbotgo-unilink-mock:v2:personal";
-const HIGHLIGHT_PRICE_CENTS = 499;
+/* v2 check-in and v3 personal storage are new shapes. Old locally generated
+   approvals / timer orders are deliberately not migrated into access. */
+const STORAGE_PREFIX = "xbotgo-unilink-mock:v2:";
+const PERSONAL_KEY = "xbotgo-unilink-mock:v3:personal";
+const PERSONAL_VERSION = 3;
+const PRODUCT_SCOPE = "my-game-highlights-v1";
 
 const basePath = window.XBOTGO_BASE_PATH || "/";
 const body = document.body;
@@ -46,17 +58,21 @@ let unavailableReason = null;
 
 /* Personal (claim / trial / order) mock state, shared by every page in this browser. */
 let personal = createEmptyPersonal();
-let personalUI = { selectedPlayerId: null, requestOpen: false, requestClaimId: null, browsing: false };
+let personalUI = { selectedEntryId: null, requestOpen: false, requestClaimId: null, browsing: false };
 let accountOtp = null;
 let checkinSheetOpen = false;
-const orderTimers = {};
+let sessionEpoch = 0;
+let lastRenderedAccountId = null;
+let sessionExpiryTimer = null;
+let liveScoreboardTemplate = "";
 
 /* Local, per-link mock state. Contacts live only in this browser's localStorage
    and are never put on roster objects or rendered in full. */
 let storageKey = "";
 let state = createEmptyState();
 let formMode = "new"; // "new" (add details) | "player" (selected roster player) | "update" (change contact)
-let formPlayerId = null;
+let formEntryId = null;
+let formReceiptId = null;
 let pendingOtp = null;
 let otpSendLockUntil = 0;
 let checkinLockUntil = 0;
@@ -149,8 +165,10 @@ function buildCustomMatch(raw, template, code) {
   result.state = "scheduled";
   result.stream = "off";
   result.media = { state: "none", percent: 0 };
-  result.recapAccess = "anyone";
-  result.liveAccess = "public";
+  /* A custom preview has no access policy, so it is not public or signed-in
+     visible. ?d= can only supply display details — never a grant. */
+  result.recapAccess = "restricted";
+  result.liveAccess = "restricted";
   result.downloadAllowed = false;
   result.analysis = false;
   result.cloudShared = false;
@@ -169,6 +187,17 @@ function buildCustomMatch(raw, template, code) {
   result.dateLabel = result.dateShort;
   result.sortTime = "";
   result.rescheduled = null;
+  result.sides = [
+    { sideId: `${code}-home`, side: "home", teamId: null, name: home, color: "#b8f44c", league: null },
+    { sideId: `${code}-away`, side: "away", teamId: null, name: away, color: "#65aaff", league: null }
+  ];
+  result.checkinPolicy = {
+    open: false,
+    purpose: "Match check-in and match-day updates for this game only.",
+    guardianContactOnly: true,
+    allowNewPlayer: false,
+    sources: []
+  };
   return result;
 }
 
@@ -216,11 +245,36 @@ function normalizeMatch() {
   if (!match.media.state) match.media.state = "ready";
   if (!match.stream) match.stream = match.state === "live" ? "live" : "off";
   if (!Array.isArray(match.teamIds)) match.teamIds = [match.homeTeamId, match.awayTeamId].filter(Boolean);
-  if (typeof match.recapAccess !== "string") match.recapAccess = "anyone";
-  if (typeof match.liveAccess !== "string") match.liveAccess = "public";
+  /* Missing policy is a deny, never "public" or "anyone". Known fixtures carry
+     an explicit policy; signed-in means a verified free-replay sample. */
+  if (typeof match.recapAccess !== "string") match.recapAccess = "restricted";
+  if (typeof match.liveAccess !== "string") match.liveAccess = "restricted";
   if (typeof match.downloadAllowed !== "boolean") match.downloadAllowed = false;
   if (typeof match.cloudShared !== "boolean") match.cloudShared = match.state === "final";
   if (typeof match.analysis !== "boolean") match.analysis = match.media.state === "ready" && match.clips.length > 0;
+  if (!isRecord(match.checkinPolicy)) {
+    match.checkinPolicy = {
+      open: false,
+      purpose: "Match check-in and match-day updates for this game only.",
+      guardianContactOnly: true,
+      allowNewPlayer: false,
+      sources: []
+    };
+  }
+  if (!Array.isArray(match.sides)) {
+    match.sides = [match.homeTeamId, match.awayTeamId].map((teamId, index) => {
+      const side = index === 0 ? "home" : "away";
+      const team = teamId ? TEAMS[teamId] : null;
+      return {
+        sideId: `${match.code}-${side}`,
+        side,
+        teamId: teamId || null,
+        name: side === "home" ? match.home : match.away,
+        color: (team && team.accent) || (index === 0 ? "#b8f44c" : "#65aaff"),
+        league: (team && team.league) || null
+      };
+    });
+  }
   match.clips.forEach((clip, index) => { if (!clip.id) clip.id = `${match.code}-clip-${index + 1}`; });
 }
 
@@ -348,13 +402,11 @@ function bindMatchText() {
       node.textContent = values[key];
     }
   });
-  // 2026-12-23 follow-up: team names on the Game page are links to that Team's
-  // UniLink page (same Team ID the team link uses). They were plain text before.
-  const teamLinks = [
-    ["home", match.homeTeamId || (match.teamIds && match.teamIds[0])],
-    ["away", match.awayTeamId || (match.teamIds && match.teamIds[1])]
-  ];
-  teamLinks.forEach(([key, teamId]) => {
+  /* Side snapshots carry their own stable Team reference (nullable for a
+     temporary opponent). Never infer a side from teamIds by array index. */
+  ["home", "away"].forEach((key) => {
+    const side = sideForMatch(match, key);
+    const teamId = side && side.teamId;
     if (!teamId || !TEAMS[teamId]) return;
     $$(`[data-bind="${key}"]`).forEach((node) => {
       node.innerHTML = `<a class="team-link" href="team/${encodeURIComponent(teamId)}/">${escapeHTML(values[key])}</a>`;
@@ -363,10 +415,15 @@ function bindMatchText() {
   document.title = `${match.title} · XbotGo UniLink`;
 }
 
+function sideForMatch(game, sideName) {
+  if (!game || !Array.isArray(game.sides)) return null;
+  return game.sides.find((side) => side.side === sideName) || null;
+}
+
 /* ── Local mock state ─────────────────────────────────────── */
 
 function createEmptyState() {
-  return { addedPlayers: [], checkedIn: {}, registrations: {}, lastReceipt: null, session: null };
+  return { version: 2, addedPlayers: [], checkedIn: {}, receipts: {}, lastReceiptId: null };
 }
 
 function isRecord(value) {
@@ -392,6 +449,7 @@ function validAccent(value) {
 function prepareRosterIds(roster) {
   const used = new Set();
   roster.forEach((player, index) => {
+    if (!player.entryId) player.entryId = `${match.code}-e${index + 1}`;
     const base = `p:${slug(player.name) || "player"}:${slug(player.number) || "0"}`;
     let id = base;
     if (player.playerId && !used.has(player.playerId)) id = player.playerId;
@@ -413,74 +471,77 @@ function loadState() {
   } catch (error) {
     raw = null;
   }
-  if (!isRecord(raw)) return;
+  if (!isRecord(raw) || raw.version !== 2) return;
 
   if (Array.isArray(raw.addedPlayers)) {
     state.addedPlayers = raw.addedPlayers
       .filter(isRecord)
       .map((entry) => ({
         id: typeof entry.id === "string" ? entry.id : "",
+        entryId: typeof entry.entryId === "string" ? entry.entryId : "",
         name: typeof entry.name === "string" ? entry.name.slice(0, 24) : "",
         number: typeof entry.number === "string" ? entry.number.slice(0, 3) : "",
         position: typeof entry.position === "string" ? entry.position.slice(0, 10) : "",
         accent: validAccent(entry.accent)
       }))
-      .filter((entry) => entry.id && entry.name);
+      .filter((entry) => entry.entryId && entry.name);
   }
 
   if (isRecord(raw.checkedIn)) {
-    Object.keys(raw.checkedIn).forEach((id) => {
-      if (raw.checkedIn[id]) state.checkedIn[id] = true;
+    Object.keys(raw.checkedIn).forEach((entryId) => {
+      if (raw.checkedIn[entryId]) state.checkedIn[entryId] = true;
     });
   }
 
-  if (isRecord(raw.registrations)) {
-    Object.keys(raw.registrations).forEach((key) => {
-      const registration = raw.registrations[key];
-      if (!isRecord(registration) || typeof registration.masked !== "string" || !registration.masked) return;
-      state.registrations[key] = {
-        playerId: typeof registration.playerId === "string" ? registration.playerId : key,
-        name: typeof registration.name === "string" ? registration.name : "",
-        number: typeof registration.number === "string" ? registration.number : "",
-        position: typeof registration.position === "string" ? registration.position : "",
-        channel: registration.channel === "phone" ? "phone" : "email",
-        contact: typeof registration.contact === "string" ? registration.contact : "",
-        masked: registration.masked,
-        registeredAt: typeof registration.registeredAt === "string" ? registration.registeredAt : "",
-        updatedAt: typeof registration.updatedAt === "string" ? registration.updatedAt : null
+  /* Receipts are keyed by their own ID and keep the registering account ID
+     (or an anonymous contact key). One entry may have many receipts. */
+  if (isRecord(raw.receipts)) {
+    Object.keys(raw.receipts).forEach((id) => {
+      const receipt = raw.receipts[id];
+      if (!isRecord(receipt) || typeof receipt.entryId !== "string" || typeof receipt.masked !== "string" || !receipt.masked) return;
+      state.receipts[id] = {
+        id,
+        entryId: receipt.entryId,
+        accountId: typeof receipt.accountId === "string" ? receipt.accountId : null,
+        registrantKey: typeof receipt.registrantKey === "string" ? receipt.registrantKey : "",
+        name: typeof receipt.name === "string" ? receipt.name : "",
+        number: typeof receipt.number === "string" ? receipt.number : "",
+        position: typeof receipt.position === "string" ? receipt.position : "",
+        channel: receipt.channel === "phone" ? "phone" : "email",
+        contact: typeof receipt.contact === "string" ? receipt.contact : "",
+        masked: receipt.masked,
+        createdAt: typeof receipt.createdAt === "string" ? receipt.createdAt : "",
+        updatedAt: typeof receipt.updatedAt === "string" ? receipt.updatedAt : null
       };
     });
   }
 
-  if (typeof raw.lastReceipt === "string" && state.registrations[raw.lastReceipt]) {
-    state.lastReceipt = raw.lastReceipt;
-  }
-
-  if (isRecord(raw.session) && typeof raw.session.masked === "string" && raw.session.masked) {
-    state.session = {
-      channel: raw.session.channel === "phone" ? "phone" : "email",
-      masked: raw.session.masked,
-      verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : ""
-    };
+  if (typeof raw.lastReceiptId === "string" && state.receipts[raw.lastReceiptId]) {
+    /* Only an account-scoped receipt pointer is restored. An anonymous
+       receipt is a one-page-view capability; a reload or a new person on a
+       shared device does not get it back by clicking the roster row. */
+    const account = currentAccount();
+    const receipt = state.receipts[raw.lastReceiptId];
+    if (account && receipt.accountId === account.accountId) state.lastReceiptId = raw.lastReceiptId;
   }
 }
 
 function saveState() {
   try {
-    window.localStorage.setItem(storageKey, JSON.stringify({ version: 1, ...state }));
+    window.localStorage.setItem(storageKey, JSON.stringify({ version: 2, ...state }));
   } catch (error) {
     /* localStorage can be unavailable (private mode / file://); keep working in memory. */
   }
 }
 
 
-/* ── Personal mock state: account, claims, trial, orders ────
+/* ── Personal mock state: Account ID, claims, entitlements, team settings ──
    Stored once in this browser (shared by /game/, /team/ and /player/).
    It plays the part of the "shared service" for the mock: the same account
    opening the same game on another page sees the same claim and order. */
 
 function createEmptyPersonal() {
-  return { session: null, claims: [], entitlements: {}, orders: {}, teamSettings: {} };
+  return { version: PERSONAL_VERSION, session: null, claims: [], entitlements: {}, orders: {}, teamSettings: {} };
 }
 
 function loadPersonal() {
@@ -491,26 +552,51 @@ function loadPersonal() {
   } catch (error) {
     raw = null;
   }
-  if (!isRecord(raw)) return;
+  if (isRecord(raw) && raw.version === PERSONAL_VERSION) {
+    if (isRecord(raw.session) && typeof raw.session.contact === "string" && raw.session.contact) {
+      personal.session = {
+        contact: raw.session.contact,
+        accountId: typeof raw.session.accountId === "string" ? raw.session.accountId : null,
+        channel: raw.session.channel === "phone" ? "phone" : "email",
+        masked: typeof raw.session.masked === "string" ? raw.session.masked : maskContact(raw.session.contact, raw.session.channel),
+        verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : "",
+        expiresAt: typeof raw.session.expiresAt === "number" ? raw.session.expiresAt : 0
+      };
+    }
+    if (Array.isArray(raw.claims)) {
+      personal.claims = raw.claims.filter(isRecord).map(normalizeClaim).filter(Boolean);
+    }
+    if (isRecord(raw.entitlements)) {
+      Object.keys(raw.entitlements).forEach((key) => {
+        if (isRecord(raw.entitlements[key])) personal.entitlements[key] = raw.entitlements[key];
+      });
+    }
+    if (isRecord(raw.orders)) personal.orders = raw.orders;
+    if (isRecord(raw.teamSettings)) {
+      Object.keys(raw.teamSettings).forEach((key) => {
+        const value = raw.teamSettings[key];
+        const parts = key.split("|");
+        if (parts.length !== 2 || !isRecord(value)) return;
+        personal.teamSettings[key] = {
+          autoShare: Boolean(value.autoShare),
+          hidden: Array.isArray(value.hidden) ? value.hidden.filter((id) => typeof id === "string") : []
+        };
+      });
+    }
+  }
+  applySeedClaims();
+}
 
-  if (isRecord(raw.session) && typeof raw.session.contact === "string" && raw.session.contact) {
-    personal.session = {
-      contact: raw.session.contact,
-      channel: raw.session.channel === "phone" ? "phone" : "email",
-      masked: typeof raw.session.masked === "string" ? raw.session.masked : raw.session.contact,
-      verifiedAt: typeof raw.session.verifiedAt === "string" ? raw.session.verifiedAt : "",
-      expiresAt: typeof raw.session.expiresAt === "number" ? raw.session.expiresAt : 0
-    };
-  }
-  if (Array.isArray(raw.claims)) {
-    personal.claims = raw.claims.filter(isRecord).map(normalizeClaim).filter(Boolean);
-  }
-  if (isRecord(raw.entitlements)) personal.entitlements = raw.entitlements;
-  if (isRecord(raw.orders)) personal.orders = raw.orders;
-  if (isRecord(raw.teamSettings)) personal.teamSettings = raw.teamSettings;
+function applySeedClaims() {
+  SEED_CLAIMS.forEach((seed) => {
+    if (personal.claims.some((claim) => claim.id === seed.id)) return;
+    const claim = normalizeClaim({ ...seed });
+    if (claim) personal.claims.push(claim);
+  });
 }
 
 function savePersonal() {
+  personal.version = PERSONAL_VERSION;
   try {
     window.localStorage.setItem(PERSONAL_KEY, JSON.stringify(personal));
   } catch (error) {
@@ -518,112 +604,162 @@ function savePersonal() {
   }
 }
 
+const CLAIM_STATUSES = ["pending", "needs_info", "disputed", "approved", "rejected", "withdrawn", "revoked", "expired"];
+const CLAIM_STATUS_ALIASES = { declined: "rejected", released: "revoked" };
+
 function normalizeClaim(claim) {
-  if (!claim || typeof claim.account !== "string" || typeof claim.gameId !== "string") return null;
-  const status = ["pending", "approved", "declined", "released"].includes(claim.status) ? claim.status : "pending";
+  if (!isRecord(claim) || typeof claim.gameId !== "string") return null;
+  const accountId = typeof claim.accountId === "string"
+    ? claim.accountId
+    : (typeof claim.account === "string" ? resolveAccountIdentity(claim.account).accountId : null);
+  if (!accountId) return null;
+  const game = MATCHES[claim.gameId];
+  let entryId = typeof claim.entryId === "string" ? claim.entryId : null;
+  if (!entryId && typeof claim.playerId === "string" && game) {
+    const inferred = (game.roster || []).find((entry) => entry.playerId === claim.playerId);
+    if (inferred) entryId = inferred.entryId;
+  }
+  const entry = entryId && game ? (game.roster || []).find((item) => item.entryId === entryId) : null;
+  const rawnStatus = typeof claim.status === "string" ? claim.status : "pending";
+  const status = CLAIM_STATUSES.includes(rawnStatus)
+    ? rawnStatus
+    : (CLAIM_STATUS_ALIASES[rawnStatus] || "pending");
   return {
     id: typeof claim.id === "string" ? claim.id : `claim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-    account: claim.account,
+    accountId,
     gameId: claim.gameId,
-    playerId: typeof claim.playerId === "string" ? claim.playerId : null,
-    name: typeof claim.name === "string" ? claim.name : "",
-    number: typeof claim.number === "string" ? claim.number : "",
+    entryId: entryId || null,
+    playerId: typeof claim.playerId === "string" ? claim.playerId : (entry && entry.playerId) || null,
+    name: typeof claim.name === "string" && claim.name ? claim.name : ((entry && entry.name) || ""),
+    number: typeof claim.number === "string" && claim.number ? claim.number : ((entry && entry.number) || ""),
     relation: claim.relation === "self" ? "self" : "parent",
     status,
     source: typeof claim.source === "string" ? claim.source : "request",
+    grantId: typeof claim.grantId === "string" ? claim.grantId : null,
+    version: Number.isFinite(claim.version) ? claim.version : 1,
     createdAt: typeof claim.createdAt === "string" ? claim.createdAt : "",
-    updatedAt: typeof claim.updatedAt === "string" ? claim.updatedAt : ""
+    updatedAt: typeof claim.updatedAt === "string" ? claim.updatedAt : "",
+    expiresAt: typeof claim.expiresAt === "string" ? claim.expiresAt : null,
+    reason: typeof claim.reason === "string" ? claim.reason : null,
+    missing: typeof claim.missing === "string" ? claim.missing : null
   };
+}
+
+function effectiveClaimStatus(claim) {
+  if (claim && claim.status === "approved" && claim.expiresAt && Date.parse(claim.expiresAt) <= Date.now()) return "expired";
+  return claim ? claim.status : "pending";
+}
+
+function normalizeContactValue(contact) {
+  return String(contact || "").trim().toLowerCase();
+}
+
+function accountFixtureForContact(contact) {
+  const wanted = normalizeContactValue(contact);
+  return ACCOUNTS.find((account) => (account.contacts || []).some((item) => normalizeContactValue(item) === wanted)) || null;
+}
+
+function accountById(accountId) {
+  return ACCOUNTS.find((account) => account.accountId === accountId) || null;
+}
+
+function resolveAccountIdentity(contact) {
+  const normalized = normalizeContactValue(contact);
+  const fixture = accountFixtureForContact(normalized);
+  if (fixture) return { accountId: fixture.accountId, contact: normalized, fixture: true };
+  return { accountId: `acct-local-${codeForTitle(normalized)}`, contact: normalized, fixture: false };
 }
 
 function currentAccount() {
   const session = personal.session;
   if (!session || !session.contact) return null;
   if (session.expiresAt && Date.now() > session.expiresAt) return null;
-  return session;
+  const identity = resolveAccountIdentity(session.contact);
+  return { ...session, accountId: session.accountId || identity.accountId, masked: session.masked || maskContact(session.contact, session.channel) };
 }
 
 function isSignedIn() {
   return Boolean(currentAccount());
 }
 
-function isGuardianOf(playerId, contact) {
-  const profile = PLAYERS[playerId];
-  return Boolean(profile && contact && Array.isArray(profile.guardianAccounts) && profile.guardianAccounts.includes(contact));
+/* Direct content authorization: account + game + purpose. It is never derived
+   from a roster player's relationships, another game's claim or a check-in contact. */
+function activeContentGrant(gameId, purpose, account = currentAccount()) {
+  if (!account) return null;
+  return CONTENT_GRANTS.find((grant) => grant.accountId === account.accountId
+    && grant.gameId === gameId
+    && Array.isArray(grant.purposes) && grant.purposes.includes(purpose)
+    && grant.status === "active"
+    && (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now())) || null;
 }
 
-function hasReleasedClaim(contact, gameId, playerId) {
-  return personal.claims.some((claim) => claim.account === contact && claim.gameId === gameId && claim.playerId === playerId && claim.status === "released");
+/* Account verification and content authorization are two separate checks. The
+   signed-in sample means any verified mock account may open this free replay;
+   it never means anonymous/public access. */
+function hasRecapAccess(game, account = currentAccount()) {
+  if (!game || !account) return false;
+  if (game.recapAccess === "signed-in") return true;
+  if (game.recapAccess === "members" || game.recapAccess === "restricted") {
+    return Boolean(activeContentGrant(game.code, "recap", account));
+  }
+  return false;
 }
 
-/* A check-in contact for this player on this device, or a seeded guardian,
-   counts as pre-authorization. A released claim blocks automatic re-approval. */
-function isPreauthorized(gameId, playerId, contact) {
-  if (!contact || !playerId) return false;
-  if (hasReleasedClaim(contact, gameId, playerId)) return false;
-  if (isGuardianOf(playerId, contact)) return true;
-  const registration = state.registrations ? state.registrations[playerId] : null;
-  return Boolean(registration && registration.contact === contact);
+function approvedClaimsForEntry(accountId, gameId, entryId) {
+  return personal.claims.filter((claim) => claim.accountId === accountId
+    && claim.gameId === gameId
+    && claim.entryId === entryId
+    && effectiveClaimStatus(claim) === "approved");
 }
 
-function approvedClaimsFor(contact, playerId) {
-  return personal.claims.filter((claim) => claim.account === contact && claim.playerId === playerId && claim.status === "approved");
+function hasApprovedEntryClaim(account, gameId, entryId) {
+  if (!account) return false;
+  return approvedClaimsForEntry(account.accountId, gameId, entryId).length > 0;
 }
 
-function hasPlayerAccess(playerId, contact) {
-  if (!contact) return false;
-  if (isGuardianOf(playerId, contact)) return true;
-  return approvedClaimsFor(contact, playerId).length > 0;
+function entitlementKey(accountId, gameId, entryId) {
+  return `acct:${accountId}|game:${gameId}|entry:${entryId}|product:${PRODUCT_SCOPE}`;
 }
 
-function hasGameTeamAccess(game, contact) {
-  if (!game || !contact) return false;
-  return (game.roster || []).some((entry) => entry.playerId && hasPlayerAccess(entry.playerId, contact));
-}
-
-/* Account verification and content authorization are two separate checks. */
-function hasRecapAccess(game, contact) {
-  if (!game) return false;
-  if (game.recapAccess === "members") return hasGameTeamAccess(game, contact);
-  return true;
-}
-
-function entitlementKey(gameId, playerId, contact) {
-  return `${contact}|${gameId}|${playerId}`;
-}
-
-function entitlementFor(gameId, playerId) {
+function entitlementFor(gameId, entryId) {
   const account = currentAccount();
   if (!account) return null;
-  return personal.entitlements[entitlementKey(gameId, playerId, account.contact)] || null;
+  return personal.entitlements[entitlementKey(account.accountId, gameId, entryId)] || null;
 }
 
-function ensureEntitlement(gameId, playerId) {
+function ensureEntitlement(gameId, entryId) {
   const account = currentAccount();
-  if (!account) return null;
-  const key = entitlementKey(gameId, playerId, account.contact);
+  if (!account || !hasApprovedEntryClaim(account, gameId, entryId)) return null;
+  const key = entitlementKey(account.accountId, gameId, entryId);
   if (!personal.entitlements[key]) {
     personal.entitlements[key] = {
       trialSeen: false,
       confirmed: false,
       reported: false,
-      orderId: null,
       createdAt: new Date().toISOString()
     };
   }
   return personal.entitlements[key];
 }
 
+function findEntry(entryId) {
+  if (!match || !Array.isArray(match.roster)) return null;
+  return match.roster.find((entry) => entry.entryId === entryId) || null;
+}
+
 function findPlayerById(playerId) {
+  if (!match || !Array.isArray(match.roster)) return null;
   return match.roster.find((player) => player.id === playerId) || null;
 }
 
 function applyStoredState() {
   state.addedPlayers.forEach((entry) => {
-    if (match.roster.some((player) => player.id === entry.id)) return;
+    if (match.roster.some((player) => player.entryId === entry.entryId)) return;
     if (match.roster.some((player) => sameIdentity(player, entry))) return;
     match.roster.push({
-      id: entry.id,
+      id: entry.id || entry.entryId,
+      entryId: entry.entryId,
+      playerId: null,
       name: entry.name,
       number: entry.number,
       position: entry.position,
@@ -632,29 +768,19 @@ function applyStoredState() {
     });
   });
 
-  Object.keys(state.checkedIn).forEach((id) => {
-    const player = findPlayerById(id);
-    if (player) player.checkedIn = true;
+  Object.keys(state.checkedIn).forEach((entryId) => {
+    const entry = findEntry(entryId);
+    if (entry) entry.checkedIn = true;
   });
 
-  let normalized = false;
-  Object.keys(state.registrations).forEach((key) => {
-    const registration = state.registrations[key];
-    const player = findPlayerById(registration.playerId) || match.roster.find((item) => sameIdentity(item, registration));
-    if (!player) return;
-    player.checkedIn = true;
-    state.checkedIn[player.id] = true;
-    if (registration.playerId !== player.id || key !== player.id) {
-      registration.playerId = player.id;
-      state.registrations[player.id] = registration;
-      if (key !== player.id) delete state.registrations[key];
-      if (state.lastReceipt === key) state.lastReceipt = player.id;
-      normalized = true;
-    }
+  Object.values(state.receipts).forEach((receipt) => {
+    const entry = findEntry(receipt.entryId);
+    if (!entry) return;
+    entry.checkedIn = true;
+    state.checkedIn[entry.entryId] = true;
   });
 
-  if (state.lastReceipt && !state.registrations[state.lastReceipt]) state.lastReceipt = null;
-  if (normalized) saveState();
+  if (state.lastReceiptId && !state.receipts[state.lastReceiptId]) state.lastReceiptId = null;
 }
 
 /* ── Contact helpers ──────────────────────────────────────── */
@@ -738,9 +864,20 @@ function clearOtpErrors() {
 
 /* ── Check-in ─────────────────────────────────────────────── */
 
+function checkinPolicyFor(game) {
+  const policy = game && game.checkinPolicy;
+  return {
+    open: Boolean(policy && policy.open),
+    purpose: (policy && policy.purpose) || "Match check-in and match-day updates for this game only.",
+    guardianContactOnly: !policy || policy.guardianContactOnly !== false,
+    allowNewPlayer: Boolean(policy && policy.allowNewPlayer),
+    sources: policy && Array.isArray(policy.sources) ? policy.sources : []
+  };
+}
+
 function updateCheckinSummary() {
   const total = match.roster.length;
-  const checked = match.roster.filter((player) => player.checkedIn).length;
+  const checked = new Set(match.roster.filter((player) => player.checkedIn).map((player) => player.entryId)).size;
   $("#checkedCount")?.replaceChildren(document.createTextNode(String(checked)));
   const countPill = $("#countPill");
   if (countPill) countPill.textContent = `${checked} / ${total}`;
@@ -757,11 +894,14 @@ function updateCheckinSummary() {
 function renderRoster() {
   const list = $("#rosterList");
   if (!list) return;
+  const policy = checkinPolicyFor(match);
+  /* Check-in is closed for this match: do not build the roster DOM. */
+  if (!policy.open) { list.innerHTML = ""; return; }
   if (!match.roster.length) {
     list.innerHTML = `
       <div class="roster-empty">
         <strong>No players yet</strong>
-        <span>Add your details below to be the first to check in.</span>
+        <span>${policy.allowNewPlayer ? "Add your details below to be the first to check in." : "New player registration isn’t open for this match."}</span>
       </div>`;
     updateCheckinSummary();
     return;
@@ -770,20 +910,20 @@ function renderRoster() {
     const accent = validAccent(player.accent);
     const initials = player.name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
     const sub = [player.number ? `#${player.number}` : "", player.position].filter(Boolean).join(" · ");
-    const isSelected = formMode === "player" && formPlayerId === player.id && !player.checkedIn;
+    const isSelected = formMode === "player" && formEntryId === player.entryId;
     const status = player.checkedIn
       ? `<span class="status"><svg class="ico"><use href="#i-check"></use></svg> Checked in</span>`
       : isSelected
         ? `<span class="status"><svg class="ico"><use href="#i-arrow"></use></svg> Selected</span>`
         : `<span class="status"><svg class="ico"><use href="#i-plus"></use></svg> Check in</span>`;
     const aria = player.checkedIn
-      ? `${player.name}, ${sub} — checked in`
+      ? `${player.name}, ${sub} — checked in. Tap to add or view your own contact.`
       : isSelected
         ? `${player.name}, ${sub} — selected. Add your contact below.`
         : `${player.name}, ${sub} — not checked in. Tap to check in.`;
     return `
-      <button class="player-row ${player.checkedIn ? "is-in" : "is-out"}${isSelected ? " is-selected" : ""}" type="button" data-player-id="${escapeHTML(player.id)}"
-              aria-label="${escapeHTML(aria)}"${player.checkedIn ? ' aria-disabled="true"' : ""}>
+      <button class="player-row ${player.checkedIn ? "is-in" : "is-out"}${isSelected ? " is-selected" : ""}" type="button" data-entry-id="${escapeHTML(player.entryId)}"
+              aria-label="${escapeHTML(aria)}">
         <span class="avatar" style="background:${hexToRgba(accent, 0.17)};border:1px solid ${hexToRgba(accent, 0.32)};color:${accent}">${escapeHTML(initials)}</span>
         <span class="player-info">
           <span class="player-name">${escapeHTML(player.name)}</span>
@@ -795,26 +935,60 @@ function renderRoster() {
   updateCheckinSummary();
 }
 
-function currentFormPlayer() {
-  return formPlayerId ? findPlayerById(formPlayerId) : null;
+function currentFormEntry() {
+  return formEntryId ? findEntry(formEntryId) : null;
+}
+
+function syncAddPlayerControls() {
+  const policy = checkinPolicyFor(match);
+  const addButton = $("#addPlayerBtn");
+  const note = $("#checkinAddNote");
+  const form = $("#newPlayerForm");
+  const formOpen = Boolean(form && !form.hidden);
+  if (addButton) addButton.hidden = !(policy.open && policy.allowNewPlayer) || formOpen;
+  if (note) {
+    note.hidden = !policy.open || policy.allowNewPlayer;
+    note.textContent = policy.open ? "New player check-in isn’t open for this match. Choose a player from the roster." : "";
+  }
+}
+
+function syncCheckinContactCopy() {
+  const policy = checkinPolicyFor(match);
+  const label = $("#contactFieldLabel");
+  const hint = $("#contactHint");
+  if (label) label.textContent = policy.guardianContactOnly ? "Parent / guardian email or phone" : "Email or phone";
+  if (hint) {
+    hint.textContent = policy.guardianContactOnly
+      ? "Use one parent or guardian contact only: an email, or a phone number with country code."
+      : "Use one contact only: an email, or a phone number with country code.";
+  }
+  const purpose = $("#checkinPurpose");
+  if (purpose) purpose.textContent = policy.purpose;
 }
 
 function openCheckinForm() {
   const form = $("#newPlayerForm");
-  const button = $("#addPlayerBtn");
-  if (!form || !button) return;
+  if (!form) return;
   form.hidden = false;
-  button.hidden = true;
+  syncAddPlayerControls();
 }
 
 function syncCheckinForm() {
   const form = $("#newPlayerForm");
   if (!form) return;
-  if (formMode !== "new" && !currentFormPlayer()) {
-    formMode = "new";
-    formPlayerId = null;
+  const policy = checkinPolicyFor(match);
+  if (!policy.open) {
+    form.hidden = true;
+    syncAddPlayerControls();
+    renderRoster();
+    return;
   }
-  const player = currentFormPlayer();
+  if (formMode !== "new" && !currentFormEntry()) {
+    formMode = "new";
+    formEntryId = null;
+    formReceiptId = null;
+  }
+  const player = currentFormEntry();
   const isNew = formMode === "new";
   form.dataset.formMode = formMode;
 
@@ -833,84 +1007,130 @@ function syncCheckinForm() {
   const hint = $("#formModeHint");
   const submit = $("#checkinSubmit");
   const contactInput = $("#contactInput");
+  syncCheckinContactCopy();
+  const guardianWord = policy.guardianContactOnly ? "parent or guardian " : "";
 
   if (player && formMode === "player") {
     const label = `${player.name}${player.number ? ` #${player.number}` : ""}`;
     if (overline) overline.textContent = "Player check-in";
     if (title) title.textContent = `Checking in as ${label}`;
     if (hint) {
-      hint.textContent = "We’ll use this player’s roster details. Just add one contact and agree to check in.";
+      hint.textContent = `We’ll use this player’s roster details. Add one ${guardianWord}contact and agree to check in for this game.`;
       hint.hidden = false;
     }
     if (submit) submit.textContent = "Agree and check in";
-    if (contactInput) contactInput.placeholder = "Email or +1 555 0192";
+    if (contactInput) contactInput.placeholder = policy.guardianContactOnly ? "Guardian email or +1 555 0192" : "Email or +1 555 0192";
   } else if (player && formMode === "update") {
     const label = `${player.name}${player.number ? ` #${player.number}` : ""}`;
     if (overline) overline.textContent = "Contact update";
     if (title) title.textContent = `Change contact for ${label}`;
     if (hint) {
-      hint.textContent = "Your check-in stays confirmed. Enter a new contact to replace the one on file.";
+      hint.textContent = "Your check-in stays confirmed. Enter a new contact to replace the one on your receipt only.";
       hint.hidden = false;
     }
     if (submit) submit.textContent = "Save new contact";
-    if (contactInput) contactInput.placeholder = "New email or +1 555 0192";
+    if (contactInput) contactInput.placeholder = policy.guardianContactOnly ? "New guardian email or +1 555 0192" : "New email or +1 555 0192";
   } else {
     if (overline) overline.textContent = "New player";
     if (title) title.textContent = "Add your details";
     if (hint) { hint.textContent = ""; hint.hidden = true; }
     if (submit) submit.textContent = "Agree and check in";
-    if (contactInput) contactInput.placeholder = "Email or +1 555 0192";
+    if (contactInput) contactInput.placeholder = policy.guardianContactOnly ? "Guardian email or +1 555 0192" : "Email or +1 555 0192";
   }
 
   renderRoster();
+  syncAddPlayerControls();
+}
+
+function canViewReceipt(receipt) {
+  if (!receipt) return false;
+  const account = currentAccount();
+  if (account) return receipt.accountId === account.accountId;
+  return !receipt.accountId && receipt.id === state.lastReceiptId;
 }
 
 function renderReceipt() {
   const card = $("#checkinReceipt");
   if (!card) return;
-  const registration = state.lastReceipt ? state.registrations[state.lastReceipt] : null;
-  if (!registration) {
+  const receipt = state.lastReceiptId ? state.receipts[state.lastReceiptId] : null;
+  if (!receipt || !canViewReceipt(receipt)) {
     card.hidden = true;
+    delete card.dataset.receiptId;
+    const emptyPlayer = $("#receiptPlayer");
+    const emptyContact = $("#receiptContact");
+    if (emptyPlayer) emptyPlayer.textContent = "";
+    if (emptyContact) emptyContact.textContent = "";
     return;
   }
-  const player = findPlayerById(registration.playerId) ||
-    match.roster.find((item) => sameIdentity(item, registration)) || null;
+  const player = findEntry(receipt.entryId);
   if (!player) {
     card.hidden = true;
+    delete card.dataset.receiptId;
+    const emptyPlayer = $("#receiptPlayer");
+    const emptyContact = $("#receiptContact");
+    if (emptyPlayer) emptyPlayer.textContent = "";
+    if (emptyContact) emptyContact.textContent = "";
     return;
   }
   const label = [`${player.name}${player.number ? ` #${player.number}` : ""}`, player.position].filter(Boolean).join(" · ");
   const playerNode = $("#receiptPlayer");
   const contactNode = $("#receiptContact");
   if (playerNode) playerNode.textContent = label;
-  if (contactNode) contactNode.textContent = registration.masked;
-  card.dataset.playerId = player.id;
+  if (contactNode) contactNode.textContent = receipt.masked;
+  card.dataset.receiptId = receipt.id;
   card.hidden = false;
 }
 
-function selectRosterPlayer(playerId) {
-  const player = findPlayerById(playerId);
+function findOwnReceiptForEntry(entryId) {
+  const account = currentAccount();
+  /* An anonymous visitor can't recover anyone's contact by tapping a roster
+     row. They can still submit their own contact (the same contact reuses
+     their receipt on submission). */
+  if (!account) return null;
+  return Object.values(state.receipts).find((receipt) => receipt.entryId === entryId
+    && receipt.accountId === account.accountId) || null;
+}
+
+function clearReceiptView() {
+  if (!state.lastReceiptId) return;
+  state.lastReceiptId = null;
+  saveState();
+  renderReceipt();
+}
+
+function selectRosterPlayer(entryId) {
+  const player = findEntry(entryId);
   if (!player) return;
-  if (player.checkedIn) {
-    showToast(`${player.name}${player.number ? ` #${player.number}` : ""} is already checked in`);
-    if (state.registrations[player.id]) {
-      if (formMode !== "new") {
-        formMode = "new";
-        formPlayerId = null;
-        clearCheckinErrors();
-        syncCheckinForm();
-      }
-      state.lastReceipt = player.id;
-      saveState();
-      renderReceipt();
-      window.setTimeout(() => {
-        $("#checkinReceipt")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 80);
-    }
+  const ownReceipt = findOwnReceiptForEntry(player.entryId);
+  if (ownReceipt) {
+    /* Clicking a row only reveals a receipt that belongs to this view. Never
+       fetch the previous parent's contact just because the entry is the same. */
+    state.lastReceiptId = ownReceipt.id;
+    formMode = "new";
+    formEntryId = null;
+    formReceiptId = null;
+    clearCheckinErrors();
+    syncCheckinForm();
+    saveState();
+    renderReceipt();
+    showToast("Showing your check-in receipt");
+    window.setTimeout(() => {
+      $("#checkinReceipt")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
     return;
   }
+  if (!checkinPolicyFor(match).open) {
+    showToast("Check-in isn’t open for this match");
+    return;
+  }
+  /* Starting another person's registration replaces the visible receipt with
+     the new one. The earlier receipt stays stored but its contact is no longer
+     on this anonymous view. */
+  clearReceiptView();
+  if (player.checkedIn) showToast(`${player.name} is checked in — add your contact for your own receipt`);
   formMode = "player";
-  formPlayerId = playerId;
+  formEntryId = player.entryId;
+  formReceiptId = null;
   clearCheckinErrors();
   openCheckinForm();
   syncCheckinForm();
@@ -921,13 +1141,17 @@ function selectRosterPlayer(playerId) {
 
 function openNewPlayerForm() {
   const form = $("#newPlayerForm");
-  const button = $("#addPlayerBtn");
-  if (!form || !button) return;
+  if (!form) return;
+  if (!checkinPolicyFor(match).allowNewPlayer) {
+    showToast("New player check-in isn’t open for this match");
+    return;
+  }
   formMode = "new";
-  formPlayerId = null;
+  formEntryId = null;
+  formReceiptId = null;
+  clearReceiptView();
   clearCheckinErrors();
   form.hidden = false;
-  button.hidden = true;
   syncCheckinForm();
   form.scrollIntoView({ behavior: "smooth", block: "center" });
   window.setTimeout(() => $("#newPlayerName")?.focus({ preventScroll: true }), 240);
@@ -935,7 +1159,9 @@ function openNewPlayerForm() {
 
 function returnToNewPlayerMode() {
   formMode = "new";
-  formPlayerId = null;
+  formEntryId = null;
+  formReceiptId = null;
+  clearReceiptView();
   clearCheckinErrors();
   syncCheckinForm();
   const form = $("#newPlayerForm");
@@ -945,15 +1171,14 @@ function returnToNewPlayerMode() {
 
 function closeNewPlayerForm() {
   const form = $("#newPlayerForm");
-  const button = $("#addPlayerBtn");
-  if (!form || !button) return;
+  if (!form) return;
   formMode = "new";
-  formPlayerId = null;
+  formEntryId = null;
+  formReceiptId = null;
   form.reset();
   clearCheckinErrors();
-  syncCheckinForm();
   form.hidden = true;
-  button.hidden = false;
+  syncCheckinForm();
 }
 
 function handleCancelAdd() {
@@ -961,28 +1186,11 @@ function handleCancelAdd() {
   else returnToNewPlayerMode();
 }
 
-function applyRegistration(player, contact, updating) {
-  const now = new Date().toISOString();
-  const previous = state.registrations[player.id];
-  state.registrations[player.id] = {
-    playerId: player.id,
-    name: player.name,
-    number: player.number,
-    position: player.position,
-    channel: contact.channel,
-    contact: contact.value,
-    masked: contact.masked,
-    registeredAt: previous?.registeredAt || now,
-    updatedAt: updating ? now : (previous?.updatedAt || null)
-  };
-  player.checkedIn = true;
-  state.checkedIn[player.id] = true;
-  state.lastReceipt = player.id;
-  saveState();
-
+function finishCheckinForm() {
   checkinLockUntil = Date.now() + 400;
   formMode = "new";
-  formPlayerId = null;
+  formEntryId = null;
+  formReceiptId = null;
   const form = $("#newPlayerForm");
   if (form) form.reset();
   clearCheckinErrors();
@@ -993,13 +1201,78 @@ function applyRegistration(player, contact, updating) {
   }, 80);
 }
 
+function applyRegistration(entry, contact, updating, receiptId) {
+  const account = currentAccount();
+  const registrantKey = account ? `acct:${account.accountId}` : `contact:${contact.value}`;
+  const now = new Date().toISOString();
+
+  if (updating) {
+    const receipt = receiptId ? state.receipts[receiptId] : null;
+    if (!receipt || !canViewReceipt(receipt) || receipt.entryId !== entry.entryId) {
+      showToast("We couldn't find that registration");
+      return null;
+    }
+    /* Only this receipt changes. Other parents' receipts, the entry and the
+       Player / Team records stay untouched. */
+    receipt.channel = contact.channel;
+    receipt.contact = contact.value;
+    receipt.masked = contact.masked;
+    receipt.updatedAt = now;
+    state.lastReceiptId = receipt.id;
+    saveState();
+    finishCheckinForm();
+    return receipt;
+  }
+
+  const existing = Object.values(state.receipts).find((receipt) => receipt.entryId === entry.entryId
+    && (account ? receipt.accountId === account.accountId : (!receipt.accountId && receipt.registrantKey === registrantKey)));
+  if (existing) {
+    state.lastReceiptId = existing.id;
+    saveState();
+    finishCheckinForm();
+    return existing;
+  }
+
+  const id = `rcpt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const receipt = {
+    id,
+    entryId: entry.entryId,
+    accountId: account ? account.accountId : null,
+    registrantKey,
+    name: entry.name,
+    number: entry.number,
+    position: entry.position,
+    channel: contact.channel,
+    contact: contact.value,
+    masked: contact.masked,
+    createdAt: now,
+    updatedAt: null
+  };
+  state.receipts[id] = receipt;
+  state.lastReceiptId = id;
+  entry.checkedIn = true;
+  state.checkedIn[entry.entryId] = true;
+  saveState();
+  finishCheckinForm();
+  return receipt;
+}
+
 function handleCheckinSubmit(event) {
   event.preventDefault();
   if (Date.now() < checkinLockUntil) return;
   clearCheckinErrors();
 
+  const policy = checkinPolicyFor(match);
+  if (!policy.open) {
+    showToast("Check-in isn’t open for this match");
+    return;
+  }
   const mode = formMode;
-  const target = currentFormPlayer();
+  if (mode === "new" && !policy.allowNewPlayer) {
+    showToast("New player check-in isn’t open for this match");
+    return;
+  }
+  const target = currentFormEntry();
   let firstInvalid = null;
   let hasError = false;
 
@@ -1041,12 +1314,12 @@ function handleCheckinSubmit(event) {
   }
 
   if (mode === "update") {
-    if (!target) {
+    if (!target || !formReceiptId) {
       showToast("We couldn't find that registration");
       return;
     }
-    applyRegistration(target, contact, true);
-    showToast(`Contact updated for ${target.name}`);
+    const updated = applyRegistration(target, contact, true, formReceiptId);
+    if (updated) showToast(`Contact updated for ${target.name}`);
     return;
   }
 
@@ -1055,10 +1328,8 @@ function handleCheckinSubmit(event) {
       showToast("That player is no longer on the list");
       return;
     }
-    if (target.checkedIn) {
-      showToast(`${target.name}${target.number ? ` #${target.number}` : ""} is already checked in`);
-      return;
-    }
+    /* A second parent may register the same entry: one entry counts once, but
+       their own contact gets its own receipt. */
     applyRegistration(target, contact, false);
     showToast(`${target.name} is checked in`);
     return;
@@ -1066,24 +1337,17 @@ function handleCheckinSubmit(event) {
 
   const duplicate = match.roster.find((player) => sameIdentity(player, { name: newName, number: newNumber }));
   if (duplicate) {
-    /* Same name + number is only a hint: never merge two people automatically.
-       Ask the visitor to pick a name from the list instead. */
-    if (duplicate.checkedIn) {
-      showToast(`${duplicate.name}${duplicate.number ? ` #${duplicate.number}` : ""} is already checked in`);
-      const registration = state.registrations[duplicate.id];
-      if (registration) {
-        state.lastReceipt = duplicate.id;
-        saveState();
-        renderReceipt();
-      }
-      return;
-    }
+    /* Same name + number is only a hint. Never merge or surface another
+       guardian's existing receipt from here. */
     showToast(`There’s already a ${duplicate.name}${duplicate.number ? ` #${duplicate.number}` : ""} on this list — select them if it’s you.`);
     return;
   }
 
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const newPlayer = {
-    id: `add-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    id: `add-${stamp}`,
+    entryId: `add-${stamp}`,
+    playerId: null,
     name: newName,
     number: newNumber,
     position: newPosition,
@@ -1093,6 +1357,7 @@ function handleCheckinSubmit(event) {
   match.roster.push(newPlayer);
   state.addedPlayers.push({
     id: newPlayer.id,
+    entryId: newPlayer.entryId,
     name: newPlayer.name,
     number: newPlayer.number,
     position: newPlayer.position,
@@ -1102,15 +1367,20 @@ function handleCheckinSubmit(event) {
   showToast(`${newName} is checked in`);
 }
 
-function startContactUpdate(playerId) {
-  const player = findPlayerById(playerId);
-  const registration = player ? state.registrations[player.id] : null;
-  if (!player || !registration) {
+function startContactUpdate(receiptId) {
+  const receipt = state.receipts[receiptId];
+  if (!receipt || !canViewReceipt(receipt)) {
+    showToast("We couldn't find that registration");
+    return;
+  }
+  const player = findEntry(receipt.entryId);
+  if (!player) {
     showToast("We couldn't find that registration");
     return;
   }
   formMode = "update";
-  formPlayerId = player.id;
+  formEntryId = player.entryId;
+  formReceiptId = receipt.id;
   clearCheckinErrors();
   const consent = $("#consentCheck");
   if (consent) consent.checked = false;
@@ -1150,7 +1420,7 @@ function renderEvents() {
     list.innerHTML = `<li class="event-empty">No match events have been reported yet.</li>`;
   } else {
     list.innerHTML = match.events.map((event) => `
-    <li class="event-row is-${escapeHTML(event.type)}${event.clipId ? " is-clickable" : ""}"${event.clipId ? ` data-clip-id="${escapeHTML(event.clipId)}" role="button" tabindex="0"` : ""}>
+    <li class="event-row is-${escapeHTML(event.type)}">
       <span class="event-time">${escapeHTML(event.minute)}</span>
       <span class="event-mark"><svg class="ico"><use href="${eventIcon(event.type)}"></use></svg></span>
       <div class="event-body">
@@ -1250,7 +1520,7 @@ function gdHighlights() {
 
 function gdKeyMoments() {
   return (match.events || []).map((event, index) => {
-    const located = event.clipId ? locateClip(event.clipId) : null;
+    /* Use the match's own poster, never a privately claimed clip's poster. */
     const clips = match.clips || [];
     const fallback = clips.length ? clips[index % clips.length] : null;
     const rawType = String(event.type || "").toLowerCase();
@@ -1258,7 +1528,7 @@ function gdKeyMoments() {
       ...event,
       index,
       replayCategory: gdCategoryForText(`${event.title} ${event.detail || ""}`),
-      thumb: (located && located.clip && located.clip.thumb) || (fallback && fallback.thumb) || "assets/live-cover.jpg",
+      thumb: (fallback && fallback.thumb) || "assets/live-cover.jpg",
       badge: rawType === "goal" ? "Goal" : (event.type ? event.type.charAt(0).toUpperCase() + event.type.slice(1) : "Moment")
     };
   });
@@ -1354,29 +1624,31 @@ function gdRenderMoments() {
 
 function renderGameDetail() {
   if (!match) return;
-  const homeId = match.homeTeamId || (match.teamIds && match.teamIds[0]);
-  const awayId = match.awayTeamId || (match.teamIds && match.teamIds[1]);
-  const home = TEAMS[homeId] || {};
-  const away = TEAMS[awayId] || {};
+  const homeSide = sideForMatch(match, "home") || {};
+  const awaySide = sideForMatch(match, "away") || {};
+  const home = homeSide.teamId ? (TEAMS[homeSide.teamId] || {}) : {};
+  const away = awaySide.teamId ? (TEAMS[awaySide.teamId] || {}) : {};
+  const homeColor = homeSide.color || home.accent || "#e9f2e9";
+  const awayColor = awaySide.color || away.accent || "#e9f2e9";
 
   const league = $("#gdLeague");
-  if (league) league.textContent = home.league || away.league || "Match";
+  if (league) league.textContent = homeSide.league || awaySide.league || home.league || away.league || "Match";
   const date = $("#gdDate");
   if (date) date.textContent = match.dateLabel || match.dateShort || "";
 
   const homeCrest = $("#gdHomeCrest");
   if (homeCrest) {
-    homeCrest.textContent = (home.initials || initials(match.home) || "?").slice(0, 1);
-    homeCrest.style.color = home.accent || "#e9f2e9";
-    homeCrest.style.borderColor = hexToRgba(home.accent || "#ffffff", 0.55);
-    homeCrest.style.background = hexToRgba(home.accent || "#ffffff", 0.1);
+    homeCrest.textContent = (home.initials || initials(homeSide.name || match.home) || "?").slice(0, 1);
+    homeCrest.style.color = homeColor;
+    homeCrest.style.borderColor = hexToRgba(homeColor, 0.55);
+    homeCrest.style.background = hexToRgba(homeColor, 0.1);
   }
   const awayCrest = $("#gdAwayCrest");
   if (awayCrest) {
-    awayCrest.textContent = (away.initials || initials(match.away) || "?").slice(0, 1);
-    awayCrest.style.color = away.accent || "#e9f2e9";
-    awayCrest.style.borderColor = hexToRgba(away.accent || "#ffffff", 0.55);
-    awayCrest.style.background = hexToRgba(away.accent || "#ffffff", 0.1);
+    awayCrest.textContent = (away.initials || initials(awaySide.name || match.away) || "?").slice(0, 1);
+    awayCrest.style.color = awayColor;
+    awayCrest.style.borderColor = hexToRgba(awayColor, 0.55);
+    awayCrest.style.background = hexToRgba(awayColor, 0.1);
   }
 
   const find = $("#gdFindHighlights");
@@ -1402,6 +1674,18 @@ function generateOtpCode() {
   if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buffer);
   else buffer[0] = Math.floor(Math.random() * 0xffffffff);
   return String(100000 + (buffer[0] % 900000));
+}
+
+function createMockSession(contact, channel, masked) {
+  const identity = resolveAccountIdentity(contact);
+  return {
+    contact: identity.contact,
+    accountId: identity.accountId,
+    channel: channel === "phone" ? "phone" : "email",
+    masked: masked || maskContact(identity.contact, channel),
+    verifiedAt: new Date().toISOString(),
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000
+  };
 }
 
 function renderOtpStep(focus = false) {
@@ -1433,16 +1717,19 @@ function renderOtpStep(focus = false) {
 function applyRecapAuth() {
   const account = currentAccount();
   const authed = Boolean(account);
-  const allowed = authed && hasRecapAccess(match, account.contact);
+  const allowed = authed && hasRecapAccess(match, account);
+  const personalOnly = authed && !allowed && hasPersonalOnlyContent(account);
   const panel = $(".stage-postgame");
-  if (panel) panel.dataset.recapAuth = !authed ? "guest" : allowed ? "authed" : "noaccess";
+  if (panel) panel.dataset.recapAuth = !authed ? "guest" : allowed ? "authed" : personalOnly ? "personal" : "noaccess";
 
   const gate = $("#recapGate");
   const full = $("#recapFull");
   const noAccess = $("#recapNoAccess");
+  const myGameOnly = $("#myGameOnly");
   if (gate) gate.hidden = authed;
-  if (noAccess) noAccess.hidden = !(authed && !allowed);
+  if (noAccess) noAccess.hidden = !(authed && !allowed && !personalOnly);
   if (full) full.hidden = !(authed && allowed);
+  if (myGameOnly) myGameOnly.hidden = !personalOnly;
 
   const heroMeta = $(".stage-postgame .hero-meta");
   if (heroMeta) heroMeta.hidden = !allowed;
@@ -1453,15 +1740,24 @@ function applyRecapAuth() {
   if (channel) channel.textContent = authed ? account.masked : "";
   const noAccessChannel = $("#noAccessChannel");
   if (noAccessChannel) noAccessChannel.textContent = authed ? account.masked : "";
+  const myGameOnlyChannel = $("#myGameOnlyChannel");
+  if (myGameOnlyChannel) myGameOnlyChannel.textContent = authed ? account.masked : "";
 
   if (allowed) {
     renderGameDetail();
     renderRecapProgress();
-    renderPersonalSection();
   } else {
-    const host = $("#personalSection");
-    if (host) { host.hidden = true; host.innerHTML = ""; }
+    /* Do not leave another account's replay rail / moments / progress in
+       this hidden DOM. The full recap and roster are not rendered for a
+       personal-only view. */
+    ["#gdHighlightRail", "#gdMoments", "#gdHighlightChips", "#gdMomentChips"].forEach((selector) => {
+      const node = $(selector);
+      if (node) node.innerHTML = "";
+    });
+    const progress = $("#recapProgress");
+    if (progress) progress.innerHTML = "";
   }
+  renderPersonalSection();
 
   const gateOverline = $("#gateOverline");
   if (gateOverline) gateOverline.textContent = match && match.recapAccess === "members" ? "Members only" : "Verified visitors";
@@ -1515,20 +1811,14 @@ function verifyOtpCode() {
     input?.select?.();
     return;
   }
-  personal.session = {
-    contact: pendingOtp.contact,
-    channel: pendingOtp.channel,
-    masked: pendingOtp.masked,
-    verifiedAt: new Date().toISOString(),
-    expiresAt: Date.now() + 24 * 60 * 60 * 1000
-  };
+  personal.session = createMockSession(pendingOtp.contact, pendingOtp.channel, pendingOtp.masked);
   pendingOtp = null;
   savePersonal();
   renderOtpStep(false);
   afterAccountChange();
   $("#otpForm")?.reset();
   showToast("Verified — welcome back");
-  if (hasRecapAccess(match, currentAccount().contact)) {
+  if (hasRecapAccess(match, currentAccount())) {
     window.setTimeout(() => $("#recapFull")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }
 }
@@ -1614,9 +1904,10 @@ function updateStageUI(stage) {
 /* The form is collapsed by default. Returning to Check-in later never
    re-opens the form by itself — the visitor chooses when to check in. */
 function prepareCheckinStage() {
-  if (formMode !== "new" || formPlayerId) {
+  if (formMode !== "new" || formEntryId) {
     formMode = "new";
-    formPlayerId = null;
+    formEntryId = null;
+    formReceiptId = null;
     clearCheckinErrors();
     syncCheckinForm();
   }
@@ -1626,14 +1917,42 @@ function prepareCheckinStage() {
 function applyCheckinStageState() {
   const entry = $("#checkinEntry");
   const sheet = $("#checkinSheet");
-  const cancelled = $("#checkinCancelled");
+  const closed = $("#checkinCancelled");
   const notice = $("#checkinNotice");
   if (!entry || !sheet) return;
-  const isCancelled = match && match.state === "cancelled";
-  if (cancelled) cancelled.hidden = !isCancelled;
-  entry.hidden = isCancelled;
-  if (isCancelled) sheet.hidden = true;
-  else sheet.hidden = !checkinSheetOpen;
+  const policy = checkinPolicyFor(match);
+  const open = Boolean(policy.open && match && match.state !== "cancelled");
+  if (closed) {
+    closed.hidden = open;
+    if (!open) {
+      const title = $("#checkinClosedTitle");
+      const text = $("#checkinClosedText");
+      if (match && match.state === "cancelled") {
+        if (title) title.textContent = "This match was cancelled";
+        if (text) text.textContent = "Check-in is closed. Match details stay here so you can still see what was scheduled.";
+      } else if (match && match.state === "final") {
+        if (title) title.textContent = "Check-in closed for this match";
+        if (text) text.textContent = "This match has finished. Match details stay here; check-in and new player registration are closed.";
+      } else if (match && match.state === "live") {
+        if (title) title.textContent = "Check-in closed for this match";
+        if (text) text.textContent = "The match is under way. This link is now showing the live stage.";
+      } else {
+        if (title) title.textContent = "Check-in isn’t open for this match";
+        if (text) text.textContent = "This link doesn’t include an open check-in policy.";
+      }
+    }
+  }
+  entry.hidden = !open;
+  if (!open) {
+    sheet.hidden = true;
+    formMode = "new";
+    formEntryId = null;
+    formReceiptId = null;
+  } else {
+    sheet.hidden = !checkinSheetOpen;
+  }
+  syncAddPlayerControls();
+  if (!open) renderRoster();
 
   if (notice) {
     if (match && match.rescheduled) {
@@ -1666,50 +1985,125 @@ function setStage(stage, updateHistory = true) {
 
 let streamRetry = {};
 
-function isStagePreview() {
-  if (!isDemoChrome) return false;
-  const stageValue = new URLSearchParams(window.location.search).get("stage") || "";
-  return Boolean(STAGE_ALIASES[stageValue.toLowerCase()]) || currentStage === "live";
+function liveAccessState() {
+  const account = currentAccount();
+  if (!account) return { allowed: false, reason: "signed_out", account: null };
+  if (activeContentGrant(match.code, "live", account)) return { allowed: true, reason: "granted", account };
+  return { allowed: false, reason: "no_access", account };
 }
 
 function liveStreamState() {
   if (!match) return "off";
-  /* ?stage= on the framed demo is a preview control: the Live preview shows
-     the live layout even when the sample match is stored as finished. */
-  if (isStagePreview() && currentStage === "live") return "live";
+  /* ?stage= is a layout preview only. It never makes a stream live. */
   if (match.state === "scheduled" || match.state === "cancelled") return "off";
   if (match.state === "final") return "ended";
-  if (streamRetry[match.code]) return "live";
-  return match.stream === "down" ? "down" : "live";
+  if (match.state === "live") {
+    const access = liveAccessState();
+    if (!access.allowed) return "restricted";
+    if (streamRetry[match.code] === access.account.accountId) return "live";
+    return match.stream === "down" ? "down" : "live";
+  }
+  return "off";
+}
+
+function clearLiveMediaSource() {
+  const video = $("#liveVideo");
+  if (!video) return;
+  if (!video.paused) video.pause();
+  const source = video.querySelector("source");
+  if (source) source.removeAttribute("src");
+  video.removeAttribute("poster");
+  video.removeAttribute("src");
+  try { video.load(); } catch (error) { /* no-op for a window without media */ }
+}
+
+function restoreLiveMediaSource() {
+  const video = $("#liveVideo");
+  if (!video) return;
+  const source = video.querySelector("source");
+  let reload = false;
+  if (source && !source.getAttribute("src")) {
+    source.setAttribute("src", "assets/match-playback.mp4");
+    reload = true;
+  }
+  if (!video.getAttribute("poster")) video.setAttribute("poster", "assets/live-cover.jpg");
+  if (reload) {
+    try { video.load(); } catch (error) { /* no-op for a window without media */ }
+  }
 }
 
 function renderLiveState() {
   const playerNode = $("#livePlayer");
   if (!playerNode) return;
   const stream = liveStreamState();
-  playerNode.dataset.stream = stream;
+  const restricted = stream === "restricted";
+  /* Reuse the off CSS shell for the restricted state; content is removed, not
+     just visually covered. */
+  playerNode.dataset.stream = restricted ? "off" : stream;
+  playerNode.dataset.access = restricted ? "restricted" : "granted";
 
   const liveState = $("#liveState");
   const pill = $("#livePill");
   if (liveState) liveState.hidden = stream === "live";
   if (pill) pill.hidden = stream !== "live";
 
+  const liveBody = $("#liveBody");
+  if (liveBody) liveBody.hidden = restricted;
+  if (restricted) {
+    /* A switched/expired account must not retain the previous poster, score,
+       events or source in the live panel. */
+    clearLiveMediaSource();
+    const eventList = $("#eventList");
+    if (eventList) eventList.innerHTML = "";
+    const liveStats = $("#liveStats");
+    if (liveStats) liveStats.innerHTML = "";
+    const count = $("#liveDetailsCount");
+    if (count) count.textContent = "";
+    const details = $("#liveDetails");
+    if (details) details.open = false;
+    const scoreboard = playerNode.querySelector(".live-scoreboard");
+    if (scoreboard) scoreboard.innerHTML = "";
+  } else if (stream === "live" || stream === "down") {
+    restoreLiveMediaSource();
+    const scoreboard = playerNode.querySelector(".live-scoreboard");
+    if (scoreboard && !scoreboard.children.length && liveScoreboardTemplate) {
+      scoreboard.innerHTML = liveScoreboardTemplate;
+      bindMatchText();
+    }
+    /* If an account gained access after the restricted state cleared these
+       nodes, rebuild only this match's feed for the newly permitted account. */
+    renderEvents();
+    renderLiveStats();
+  } else {
+    clearLiveMediaSource();
+  }
+
   const title = $("#liveStateTitle");
   const text = $("#liveStateText");
   const button = $("#liveStateBtn");
   if (!liveState || stream === "live") return;
+  if (button) {
+    button.hidden = true;
+    button.textContent = "";
+    button.dataset.liveAction = "";
+  }
 
-  let nextStage = null;
-  if (match.state === "scheduled") {
+  if (restricted) {
+    const access = liveAccessState();
+    if (!access.account) {
+      if (title) title.textContent = "Sign in to watch this live stream";
+      if (text) text.textContent = "Live access is limited to invited accounts. Sign in with the account that was given access.";
+      if (button) { button.hidden = false; button.textContent = "Sign in"; button.dataset.liveAction = "account"; }
+    } else {
+      if (title) title.textContent = "This live stream isn’t shared with this account";
+      if (text) text.textContent = "You’re signed in as this account. Switch to the invited account to watch; the link alone doesn’t grant live access.";
+      if (button) { button.hidden = false; button.textContent = "Switch account"; button.dataset.liveAction = "account"; }
+    }
+  } else if (match.state === "scheduled") {
     if (title) title.textContent = "Not live yet";
     if (text) text.textContent = `Kickoff is ${match.dateShort}${match.dateLabel && match.dateLabel !== match.dateShort ? ` (${match.dateLabel})` : ""}. This page switches to the live stream when the match starts.`;
-    if (button) button.hidden = true;
   } else if (match.state === "live") {
-    if (match.liveAccess === "members" && !hasGameTeamAccess(match, currentAccount()?.contact)) {
-      if (title) title.textContent = "Members-only stream";
-      if (text) text.textContent = "This live stream is shared with team members. Sign in to check whether your account has access.";
-      if (button) { button.hidden = false; button.textContent = "Sign in to check"; button.dataset.liveAction = "account"; }
-    } else if (stream === "down") {
+    if (stream === "down") {
       if (title) title.textContent = "Signal lost — reconnecting";
       if (text) text.textContent = `The stream stopped at ${match.liveMinute}′. The match is still in progress — the score stays live even when the video is interrupted.`;
       if (button) { button.hidden = false; button.textContent = "Try again"; button.dataset.liveAction = "retry"; }
@@ -1718,28 +2112,37 @@ function renderLiveState() {
     if (title) title.textContent = "Full time";
     if (text) text.textContent = "The live stream has ended. Open the match recap for video and analysis.";
     if (button) { button.hidden = false; button.textContent = "Open the recap"; button.dataset.liveAction = "recap"; }
-    nextStage = "postgame";
   } else if (match.state === "cancelled") {
     if (title) title.textContent = "Match cancelled";
     if (text) text.textContent = "The stream won’t start. Check-in is closed too.";
-    if (button) button.hidden = true;
   }
-  if (nextStage) button && (button.dataset.nextStage = nextStage);
 }
 
 function handleLiveStateButton() {
   const button = $("#liveStateBtn");
   const action = button?.dataset.liveAction;
   if (action === "retry") {
-    streamRetry[match.code] = true;
+    /* Revalidate the current account's live grant before every retry. Unknown,
+       expired or revoked access never arrives at "live". */
+    const access = liveAccessState();
+    if (!access.allowed || !access.account) {
+      delete streamRetry[match.code];
+      renderLiveState();
+      syncLiveState();
+      return;
+    }
+    streamRetry[match.code] = access.account.accountId;
     renderLiveState();
     syncLiveState();
     showToast("Reconnecting — the stream is back");
     const liveVideo = $("#liveVideo");
-    if (liveVideo && currentStage === "live") liveVideo.play().catch(() => {});
+    if (liveVideo && currentStage === "live" && liveStreamState() === "live") liveVideo.play().catch(() => {});
     return;
   }
   if (action === "recap") {
+    /* The recap transition is only an explicit full-time action. A lost
+       signal, a user pause or an ended sample playback never reaches it. */
+    if (!match || match.state !== "final") return;
     setStage("postgame");
     $("#recapGate")?.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
@@ -1764,7 +2167,7 @@ function syncLiveState() {
 
 function toggleLivePlayback() {
   const video = $("#liveVideo");
-  if (!video) return;
+  if (!video || currentStage !== "live") return;
   if (liveStreamState() !== "live") return;
   if (video.paused) video.play().catch(() => {});
   else video.pause();
@@ -1780,11 +2183,22 @@ function setDialogActions(html) {
 function openClip(title, meta, options = {}) {
   const dialog = $("#clipDialog");
   if (!dialog) return;
+  const account = currentAccount();
+  /* A generic clip button is only rendered for a permitted recap. Direct
+     calls still have to pass the same content check; personal clips are
+     separately authorized before this dialog is opened. */
+  if (!options.accessVerified) {
+    const targetGame = options.gameId ? MATCHES[options.gameId] : (view === "game" ? match : null);
+    if (!account || !targetGame || !hasRecapAccess(targetGame, account)) {
+      showToast("This clip isn’t available to this account");
+      return;
+    }
+  }
   $("#dialogTitle").textContent = title || "Match highlights";
   $("#dialogMeta").textContent = meta || "XbotGo UniLink";
   const video = $("#dialogVideo");
   if (video) {
-    if (options.thumb) video.setAttribute("poster", options.thumb);
+    video.setAttribute("poster", options.thumb || "assets/live-cover.jpg");
     video.currentTime = 0;
     video.play().catch(() => {});
   }
@@ -1792,8 +2206,7 @@ function openClip(title, meta, options = {}) {
   let actions = "";
   if (options.gameId && MATCHES[options.gameId]) {
     const game = MATCHES[options.gameId];
-    const account = currentAccount();
-    if (account && hasRecapAccess(game, account.contact)) {
+    if (account && hasRecapAccess(game, account)) {
       const clipQuery = options.clipId ? `?clip=${encodeURIComponent(options.clipId)}` : "";
       actions = `<a class="btn-ghost" href="game/${encodeURIComponent(game.code)}/${clipQuery}">Watch in this match</a>`;
     } else {
@@ -1809,7 +2222,11 @@ function openClip(title, meta, options = {}) {
 function closeClip() {
   const dialog = $("#clipDialog");
   if (!dialog) return;
-  $("#dialogVideo")?.pause();
+  const video = $("#dialogVideo");
+  if (video) {
+    video.pause();
+    video.removeAttribute("poster");
+  }
   setDialogActions("");
   if (typeof dialog.close === "function") dialog.close();
   else dialog.removeAttribute("open");
@@ -1857,31 +2274,15 @@ async function copyUniLink() {
 }
 
 
-/* ── Find My Highlights (N01–N08) ─────────────────────────
-   One small local state machine: choose → claim → review → fixed trial clip →
-   confirm → offer → order → delivered. Everything is derived from the
-   static seed plus the local personal store. */
-
-const ORDER_NEXT = { verifying: "paid", paid: "generating", generating: "ready" };
-const ORDER_PERCENT = { verifying: 10, paid: 28, generating: 64, ready: 100 };
+/* ── Find My Highlights (entry-based claim / trial) ────────
+   Claims and entitlements are keyed by (accountId, gameId, entryId, product).
+   A check-in contact, a Player relationship or another game's claim is never
+   an authorization input. Everything is a local Mock service result. */
 
 function initials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
   return parts.map((part) => part[0]).join("").slice(0, 2).toUpperCase();
-}
-
-function rosterCandidates() {
-  const seen = new Set();
-  const list = [];
-  (match.roster || []).forEach((entry) => {
-    if (!entry.playerId || seen.has(entry.playerId)) return;
-    const profile = PLAYERS[entry.playerId];
-    if (!profile) return;
-    seen.add(entry.playerId);
-    list.push(profile);
-  });
-  return list;
 }
 
 function highlightsFor(gameId, playerId) {
@@ -1890,78 +2291,128 @@ function highlightsFor(gameId, playerId) {
   return profile.highlights[gameId] || null;
 }
 
+function entryHighlights(gameId, entry) {
+  if (!entry) return null;
+  const direct = ENTRY_HIGHLIGHTS[entry.entryId];
+  if (direct && (!direct.gameId || direct.gameId === gameId)) return direct;
+  if (entry.playerId) return highlightsFor(gameId, entry.playerId);
+  return null;
+}
+
+function entrySubject(entry) {
+  const profile = entry && entry.playerId ? PLAYERS[entry.playerId] : null;
+  return {
+    entryId: entry ? entry.entryId : "",
+    playerId: entry ? (entry.playerId || null) : null,
+    name: (entry && entry.name) || (profile && profile.name) || "Player",
+    number: (entry && entry.number) || (profile && profile.number) || "",
+    position: (entry && entry.position) || (profile && profile.position) || "",
+    accent: validAccent((profile && profile.accent) || (entry && entry.accent))
+  };
+}
+
+function rosterCandidates() {
+  const seen = new Set();
+  const list = [];
+  (match.roster || []).forEach((entry) => {
+    if (seen.has(entry.entryId)) return;
+    const group = entryHighlights(match.code, entry);
+    if (!group || !group.clips || !group.clips.length) return;
+    seen.add(entry.entryId);
+    list.push(entry);
+  });
+  return list;
+}
+
 function locateClip(clipId) {
+  const entryIds = Object.keys(ENTRY_HIGHLIGHTS);
+  for (let i = 0; i < entryIds.length; i += 1) {
+    const entryId = entryIds[i];
+    const group = ENTRY_HIGHLIGHTS[entryId];
+    const clip = (group.clips || []).find((item) => item.id === clipId);
+    if (clip) return { clip, entryId, playerId: null, gameId: group.gameId, scope: "personal" };
+  }
   const playerIds = Object.keys(PLAYERS);
   for (let i = 0; i < playerIds.length; i += 1) {
     const pid = playerIds[i];
     const groups = PLAYERS[pid].highlights || {};
     const gids = Object.keys(groups);
     for (let j = 0; j < gids.length; j += 1) {
-      const clips = groups[gids[j]].clips || [];
+      const gid = gids[j];
+      const clips = (groups[gid] && groups[gid].clips) || [];
       const clip = clips.find((item) => item.id === clipId);
-      if (clip) return { clip, playerId: pid, gameId: gids[j] };
+      if (clip) {
+        const game = MATCHES[gid];
+        const entry = game ? (game.roster || []).find((item) => item.playerId === pid) : null;
+        return { clip, entryId: entry ? entry.entryId : null, playerId: pid, gameId: gid, scope: "personal" };
+      }
     }
   }
-  if (match) {
-    const clip = (match.clips || []).find((item) => item.id === clipId);
-    if (clip) return { clip, playerId: null, gameId: match.code };
+  const games = Object.values(MATCHES);
+  for (let i = 0; i < games.length; i += 1) {
+    const game = games[i];
+    const clip = (game.clips || []).find((item) => item.id === clipId);
+    if (clip) return { clip, entryId: null, playerId: null, gameId: game.code, scope: "match" };
   }
   return null;
 }
 
-function personalClaimHistory(gameId, playerId, contact) {
+function personalClaimHistory(gameId, entryId, account) {
+  if (!account) return [];
   return personal.claims
-    .filter((claim) => claim.account === contact && claim.gameId === gameId && claim.playerId === playerId)
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    .filter((claim) => claim.accountId === account.accountId && claim.gameId === gameId && claim.entryId === entryId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
 }
 
-/* What the personal section should show for this player right now. */
-function personalFlow(gameId, playerId, account) {
-  const history = personalClaimHistory(gameId, playerId, account.contact);
+/* What the My Game section should show for this entry right now. */
+function personalFlow(gameId, entry, account) {
+  if (!account || !entry) return { step: "confirm" };
+  const history = personalClaimHistory(gameId, entry.entryId, account);
   const last = history[history.length - 1];
-  if (last && last.status === "pending") return { step: "pending", claim: last };
-  if (last && last.status === "declined") return { step: "declined", claim: last };
-  if (last && last.status === "released") return { step: "released", claim: last };
-
-  const approvedClaim = history.some((claim) => claim.status === "approved");
-  if (!approvedClaim && !isPreauthorized(gameId, playerId, account.contact)) return { step: "confirm" };
-
-  const entitlement = entitlementFor(gameId, playerId);
-  if (!entitlement) return { step: "trial" };
-  if (entitlement.reported) return { step: "reported" };
-  if (!entitlement.confirmed) return { step: "trial" };
-
-  const order = entitlement.orderId ? personal.orders[entitlement.orderId] : null;
-  if (order && order.status === "refunded") return { step: "refunded", order };
-  if (order && order.status !== "cancelled") return { step: "order", order };
-  return { step: "offer", entitlement };
+  if (last) {
+    const status = effectiveClaimStatus(last);
+    if (status === "approved") {
+      const entitlement = entitlementFor(gameId, entry.entryId);
+      if (entitlement && entitlement.reported) return { step: "reported", claim: last, entitlement };
+      if (!entitlement || !entitlement.confirmed) return { step: "trial", claim: last, entitlement };
+      return { step: "offer", claim: last, entitlement };
+    }
+    if (["pending", "needs_info", "disputed", "rejected", "withdrawn", "revoked", "expired"].includes(status)) {
+      return { step: status, claim: last };
+    }
+  }
+  return { step: "confirm" };
 }
 
-function priceLabel() {
-  return `$${(HIGHLIGHT_PRICE_CENTS / 100).toFixed(2)}`;
-}
-
-function personalIntroHTML(candidates) {
-  const cards = candidates.map((profile) => {
-    const entry = (match.roster || []).find((item) => item.playerId === profile.id) || {};
-    const accent = validAccent(profile.accent);
+function personalIntroHTML(entries, options = {}) {
+  const account = currentAccount();
+  const cards = entries.map((entry) => {
+    const subject = entrySubject(entry);
+    const accent = subject.accent;
+    const history = account ? personalClaimHistory(match.code, entry.entryId, account) : [];
+    const last = history[history.length - 1];
+    const status = last ? effectiveClaimStatus(last) : null;
+    const stateLabel = status === "approved" ? "Verified for this game"
+      : status === "pending" ? "Request pending"
+      : status ? "Request status available" : "";
     return `
-      <button class="candidate" type="button" data-action="choose-player" data-player-id="${escapeHTML(profile.id)}">
-        <a class="candidate-avatar avatar-link" href="player/${encodeURIComponent(profile.id)}/" title="Open ${escapeHTML(profile.name)}'s Player UniLink page" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</a>
+      <button class="candidate" type="button" data-action="choose-entry" data-entry-id="${escapeHTML(entry.entryId)}">
+        <span class="candidate-avatar" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(subject.name))}</span>
         <span class="candidate-copy">
-          <strong>${escapeHTML(profile.name)}</strong>
-          <span>${entry.number ? `#${escapeHTML(entry.number)} · ` : ""}${escapeHTML(entry.position || profile.position || "")}</span>
+          <strong>${escapeHTML(subject.name)}</strong>
+          <span>${subject.number ? `#${escapeHTML(subject.number)} · ` : ""}${escapeHTML(subject.position || "")}${stateLabel ? ` · ${escapeHTML(stateLabel)}` : ""}</span>
         </span>
         <svg class="ico candidate-arrow"><use href="#i-chevron"></use></svg>
       </button>`;
   }).join("");
 
   let requestForm = "";
-  if (personalUI.requestOpen) {
+  if (!options.personalOnly && personalUI.requestOpen) {
     requestForm = `
       <form class="claim-request-form" id="claimRequestForm">
         <p class="overline">Can’t find your player?</p>
-        <p class="claim-request-note">Send a claim request. A team manager checks it before any private clip is shown.</p>
+        <p class="claim-request-note">This request covers one game only. It won’t add you to the team. We check your participation record before any personal clip is shown.</p>
+        <p class="fineprint">A name and jersey number only help locate a possible roster entry — they never verify a claim.</p>
         <div class="form-grid">
           <label class="field"><span>Player name</span><input id="claimReqName" type="text" maxlength="24" placeholder="e.g. Noah" required></label>
           <label class="field field-number"><span>Jersey #</span><input id="claimReqNumber" type="text" inputmode="numeric" maxlength="3" placeholder="11"></label>
@@ -1981,27 +2432,16 @@ function personalIntroHTML(candidates) {
       <div class="personal-head">
         <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
         <div>
-          <div class="overline">Personal highlights</div>
+          <div class="overline">${options.personalOnly ? "My Game · this match only" : "Personal highlights"}</div>
           <h3>Find My Highlights</h3>
         </div>
       </div>
-      <p class="personal-lede">Here for one player? Choose who you’re looking for. We check access for this match — you don’t need to have checked in.</p>
+      <p class="personal-lede">${options.personalOnly
+        ? "This account has My Game access for this match only. Choose an entry you’re already verified for. The full match replay and roster aren’t included."
+        : "Here for one player? Choose who you’re looking for. Access is checked for this game only — you don’t need to have checked in."}</p>
       <div class="candidate-grid">${cards}</div>
-      <button class="text-btn personal-alt" type="button" data-action="request-open">Not on the list? Request a claim</button>
+      ${options.personalOnly ? "" : `<button class="text-btn personal-alt" type="button" data-action="request-open">Not on the list? Request a claim</button>`}
       ${requestForm}
-    </div>`;
-}
-
-function mockReviewHTML(claim) {
-  if (!claim || claim.status !== "pending") return "";
-  return `
-    <div class="mock-review" role="note">
-      <span class="mock-review-tag">Mock organiser review</span>
-      <p>This local mock has no team manager. Approve or decline the request yourself to see both outcomes.</p>
-      <div class="mock-review-actions">
-        <button class="btn-ghost" type="button" data-action="claim-approve" data-claim-id="${escapeHTML(claim.id)}">Approve request</button>
-        <button class="text-btn" type="button" data-action="claim-decline" data-claim-id="${escapeHTML(claim.id)}">Decline</button>
-      </div>
     </div>`;
 }
 
@@ -2026,20 +2466,58 @@ function personalPreviewBlockHTML(clip, label = "Free preview") {
     </div>`;
 }
 
-function personalFlowHTML(playerId) {
+function revokedOrderHistoryHTML(account, entry) {
+  const myOrders = Object.values(personal.orders || {})
+    .filter((order) => order.accountId === account.accountId && order.gameId === match.code
+      && (order.entryId === entry.entryId || (!order.entryId && order.playerId && order.playerId === entry.playerId)))
+    .sort((x, y) => String(y.createdAt || "").localeCompare(String(x.createdAt || "")));
+  if (!myOrders.length) return "";
+  return `<div class="offer-list">${myOrders.map((order) => `<div class="order-line"><span>Order #${escapeHTML(String(order.id || "").slice(-6))}</span><span>${escapeHTML(order.status || "")}</span></div>`).join("")}</div>`;
+}
+
+function statusActionButtons(claim, options = {}) {
+  const status = effectiveClaimStatus(claim);
+  const id = escapeHTML(claim.id);
+  if (status === "pending") {
+    return `<div class="claim-request-actions">
+      <button class="btn-ghost" type="button" data-action="claim-check" data-claim-id="${id}">Check status</button>
+      <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${id}">Withdraw request</button>
+    </div>`;
+  }
+  if (status === "needs_info") {
+    return `<div class="claim-request-actions">
+      <button class="btn-ghost" type="button" data-action="claim-check" data-claim-id="${id}">Check again</button>
+      <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${id}">Withdraw request</button>
+    </div>`;
+  }
+  if (status === "disputed") {
+    return `<button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${id}">Withdraw request</button>`;
+  }
+  if (status === "rejected" || status === "withdrawn" || status === "revoked") {
+    return `<button class="btn-ghost" type="button" data-action="claim-reclaim">Send a new request</button>`;
+  }
+  if (status === "expired") {
+    return `<button class="btn-ghost" type="button" data-action="claim-retry" data-claim-id="${id}">Verify again</button>`;
+  }
+  return options.extra || "";
+}
+
+function personalFlowHTML(entryId) {
   const account = currentAccount();
-  const profile = PLAYERS[playerId];
-  const highlights = highlightsFor(match.code, playerId);
-  const entry = (match.roster || []).find((item) => item.playerId === playerId) || {};
-  const flow = personalFlow(match.code, playerId, account);
-  const name = escapeHTML(profile.name);
-  const label = `${name}${profile.number ? ` #${escapeHTML(profile.number)}` : ""}`;
-  const accent = validAccent(profile.accent);
+  const entry = findEntry(entryId);
+  if (!account || !entry) return "";
+  const profile = entry.playerId ? PLAYERS[entry.playerId] : null;
+  const group = entryHighlights(match.code, entry);
+  const subject = entrySubject(entry);
+  const flow = personalFlow(match.code, entry, account);
+  const name = escapeHTML(subject.name);
+  const label = `${name}${subject.number ? ` #${escapeHTML(subject.number)}` : ""}`;
+  const accent = subject.accent;
 
   const head = `
     <div class="personal-player-head">
-      <a class="candidate-avatar avatar-link" href="player/${encodeURIComponent(playerId)}/" title="Open ${escapeHTML(profile.name)}'s Player UniLink page" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(profile.name))}</a>
-      <div><strong>${label}</strong><span>${escapeHTML(entry.position || profile.position || "")} · ${escapeHTML(profile.teamIds && TEAMS[profile.teamIds[0]] ? TEAMS[profile.teamIds[0]].name : "")}</span></div>
+      <span class="candidate-avatar" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(subject.name))}</span>
+      <div><strong>${label}</strong><span>${escapeHTML(subject.position || "")}${profile && profile.teamIds && TEAMS[profile.teamIds[0]] ? ` · ${escapeHTML(TEAMS[profile.teamIds[0]].name)}` : ""}</span></div>
     </div>`;
 
   if (flow.step === "confirm") {
@@ -2048,12 +2526,12 @@ function personalFlowHTML(playerId) {
         ${flowBackHTML()}
         ${head}
         <h3>Is this ${name}?</h3>
-        <p class="personal-lede">You’re claiming <strong>${label}</strong> from this match’s roster. Claiming only confirms who you’re here for — it never charges you.</p>
+        <p class="personal-lede">You’re requesting <strong>${label}</strong> from this match. This request covers one game only. It won’t add you to the team.</p>
         <div class="claim-relation">
           <button class="choice-btn" type="button" data-action="claim-submit" data-relation="self"><strong>This is me</strong><span>I’m the player</span></button>
           <button class="choice-btn" type="button" data-action="claim-submit" data-relation="parent"><strong>This is my child</strong><span>I’m a parent or guardian</span></button>
         </div>
-        <p class="fineprint">We check the contact that checked in for this player and any existing guardians. A first claim may be sent to a team manager.</p>
+        <p class="fineprint">Choosing a relationship only sends a request. Checking in with a contact is not verification, and a name or jersey number is only a hint.</p>
       </div>`;
   }
 
@@ -2062,29 +2540,66 @@ function personalFlowHTML(playerId) {
       <div class="personal-card">
         ${flowBackHTML()}
         ${head}
-        <div class="overline">Claim sent</div>
-        <h3>Waiting for a team manager to confirm</h3>
-        <p class="personal-lede">Your request for <strong>${label}</strong> is with the organiser. Private clips and your preview stay locked until it is approved. You can close this page and come back to this link.</p>
-        ${mockReviewHTML(flow.claim)}
+        <div class="overline">Request received · Mock</div>
+        <h3>We’re still checking your request</h3>
+        <p class="personal-lede">We’re still checking your request. You don’t need to submit it again.</p>
+        <p class="fineprint">Request #${escapeHTML(flow.claim.id.slice(-6))} · This request covers one game only. It won’t add you to the team.</p>
+        ${statusActionButtons(flow.claim)}
       </div>`;
   }
 
-  if (flow.step === "declined") {
+  if (flow.step === "needs_info") {
+    return `
+      <div class="personal-card">
+        ${flowBackHTML()}
+        ${head}
+        <div class="overline">More information needed</div>
+        <h3>We couldn’t verify your participation in this game</h3>
+        <p class="personal-lede">This request needs a valid participation record from the sign-up source used for this game. Ask the organiser which source they used for your entry.</p>
+        <p class="fineprint">No sign-up source is connected in this mock. Checking again uses the same request; there is no self-approval or automatic review step.</p>
+        ${statusActionButtons(flow.claim)}
+      </div>`;
+  }
+
+  if (flow.step === "disputed") {
+    return `
+      <div class="personal-card">
+        ${flowBackHTML()}
+        ${head}
+        <div class="overline">Under review</div>
+        <h3>These clips are paused</h3>
+        <p class="personal-lede">We’re checking a reported mismatch for this entry. Affected clips are paused for this account until the check is complete. No charge was made.</p>
+        ${statusActionButtons(flow.claim)}
+      </div>`;
+  }
+
+  if (flow.step === "rejected") {
     return `
       <div class="personal-card">
         ${flowBackHTML()}
         ${head}
         <div class="overline">Not approved</div>
-        <h3>This claim wasn’t approved</h3>
-        <p class="personal-lede">The organiser didn’t confirm this request. Check that you chose the right player, then try again — or <button class="text-btn inline-link" type="button" data-action="choose-back">choose another player</button>.</p>
-        <button class="btn-primary" type="button" data-action="claim-retry" data-claim-id="${escapeHTML(flow.claim.id)}">Try again</button>
+        <h3>This request wasn’t approved</h3>
+        <p class="personal-lede">${escapeHTML(flow.claim.reason || "The participation record didn’t match this request.")} You can send a new request if you have new information.</p>
+        <p class="fineprint">The earlier result stays on file. Sending a new request does not erase it.</p>
+        ${statusActionButtons(flow.claim)}
       </div>`;
   }
 
-  if (flow.step === "released") {
-    const myOrders = Object.values(personal.orders)
-      .filter((order) => order.account === account.contact && order.gameId === match.code && order.playerId === playerId)
-      .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)));
+  if (flow.step === "withdrawn") {
+    return `
+      <div class="personal-card">
+        ${flowBackHTML()}
+        ${head}
+        <div class="overline">Request withdrawn</div>
+        <h3>You withdrew this request</h3>
+        <p class="personal-lede">This claim is closed and does not grant personal access. A new request gets a new claim ID; it never revives this withdrawn one.</p>
+        ${revokedOrderHistoryHTML(account, entry)}
+        ${statusActionButtons(flow.claim)}
+      </div>`;
+  }
+
+  if (flow.step === "revoked") {
     return `
       <div class="personal-card">
         ${flowBackHTML()}
@@ -2092,8 +2607,20 @@ function personalFlowHTML(playerId) {
         <div class="overline">Access released</div>
         <h3>This claim was released</h3>
         <p class="personal-lede">Personal access for this match has stopped. Previous orders stay listed below, and other matches in this player’s profile are not affected.</p>
-        ${myOrders.length ? `<div class="offer-list">${myOrders.map((order) => `<div class="order-line"><span>Order #${escapeHTML(order.id.slice(-6))}</span><span>${escapeHTML(order.status)}</span></div>`).join("")}</div>` : ""}
-        <button class="btn-ghost" type="button" data-action="reclaim">Ask the organiser again</button>
+        ${revokedOrderHistoryHTML(account, entry)}
+        ${statusActionButtons(flow.claim)}
+      </div>`;
+  }
+
+  if (flow.step === "expired") {
+    return `
+      <div class="personal-card">
+        ${flowBackHTML()}
+        ${head}
+        <div class="overline">Verification expired</div>
+        <h3>Your verification has expired</h3>
+        <p class="personal-lede">Verify again for this game. Expired access isn’t restored automatically, and a previous approval can’t be reused.</p>
+        ${statusActionButtons(flow.claim)}
       </div>`;
   }
 
@@ -2102,22 +2629,22 @@ function personalFlowHTML(playerId) {
       <div class="personal-card">
         ${flowBackHTML()}
         ${head}
-        <div class="overline">Review requested</div>
-        <h3>We’ve paused this claim</h3>
-        <p class="personal-lede">Thanks for telling us. Selling is paused for this match and the preview is flagged for a team manager to check. No charge was made.</p>
+        <div class="overline">Playback paused</div>
+        <h3>We’ve paused these clips</h3>
+        <p class="personal-lede">Thanks for telling us this doesn’t look right. These clips are paused for this account, and no charge was made.</p>
         <button class="btn-ghost" type="button" data-action="trial-undo">This was a mistake — undo</button>
         <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
       </div>`;
   }
 
-  if (flow.step === "trial" || flow.step === "offer" || flow.step === "order" || flow.step === "refunded") {
-    if (!highlights || !highlights.clips || !highlights.clips.length) {
+  if (flow.step === "trial" || flow.step === "offer") {
+    if (!group || !group.clips || !group.clips.length) {
       return `<div class="personal-card">${flowBackHTML()}${head}<h3>No personal clips yet</h3><p class="personal-lede">The match video is ready, but individual highlights for this player are still being processed. Check back on this link later.</p></div>`;
     }
   }
 
   if (flow.step === "trial") {
-    const clip = highlights.clips[0];
+    const clip = group.clips[0];
     return `
       <div class="personal-card trial-card">
         ${flowBackHTML()}
@@ -2135,12 +2662,12 @@ function personalFlowHTML(playerId) {
           <button class="btn-primary" type="button" data-action="trial-confirm">Yes, this is ${name}</button>
           <button class="text-btn" type="button" data-action="trial-report">Not ${name} — report a mistake</button>
         </div>
-        <p class="fineprint">Confirming is free and does not charge you.</p>
+        <p class="fineprint">Confirming this clip is free.</p>
       </div>`;
   }
 
   if (flow.step === "offer") {
-    const clips = highlights.clips;
+    const clips = group.clips;
     const rest = clips.slice(1);
     if (!rest.length) {
       return `
@@ -2159,119 +2686,60 @@ function personalFlowHTML(playerId) {
         ${flowBackHTML()}
         ${head}
         <div class="overline">Confirmed</div>
-        <h3>${name}’s other highlights</h3>
-        <p class="personal-lede">Your confirmed free preview stays included below. Unlock <strong>${rest.length}</strong> more clip${rest.length === 1 ? "" : "s"} from this match.</p>
+        <h3>${name}’s highlight preview</h3>
+        <p class="personal-lede">Your confirmed free preview stays included below. The other <strong>${rest.length}</strong> clip${rest.length === 1 ? "" : "s"} from this match aren’t available to buy in this UniLink mock.</p>
         ${personalPreviewBlockHTML(clips[0])}
         <ol class="offer-list">
-          ${rest.map((clip) => `<li><span>${escapeHTML(clip.title)}</span><span>${escapeHTML(clip.duration || "")}</span></li>`).join("")}
+          ${rest.map((clip) => `<li><span>${escapeHTML(clip.title)}</span><span>${escapeHTML(clip.duration || "")} · Locked</span></li>`).join("")}
         </ol>
-        <div class="offer-price"><strong>${priceLabel()}</strong><span>USD · one-time</span></div>
-        <ul class="offer-facts">
-          <li>Cloud processing included</li>
-          <li>Usually ready in about 5 minutes</li>
-          <li>Available for 12 months</li>
-          <li>Download up to ${rest.length} clip${rest.length === 1 ? "" : "s"}</li>
-        </ul>
-        <button class="btn-primary" type="button" data-action="buy">Unlock ${rest.length} more clip${rest.length === 1 ? "" : "s"} · ${priceLabel()}</button>
-        <p class="fineprint">You pay before the paid clips are made. Confirming the preview above never charged you.</p>
+        <div class="offer-unavailable" role="note">
+          <span class="overline">Mock · no purchase channel</span>
+          <strong>More clips aren’t available here</strong>
+          <p>This account has a verified free preview, but this mock has no payment channel, live quote and confirmed delivery. You can’t be charged, and no button here can unlock the rest.</p>
+        </div>
+        <p class="fineprint">Your confirmed preview stays playable. Confirming it never charged you.</p>
         <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
-      </div>`;
-  }
-
-  if (flow.step === "refunded") {
-    const clips = highlights.clips;
-    return `
-      <div class="personal-card">
-        ${flowBackHTML()}
-        ${head}
-        <div class="overline">Refunded</div>
-        <h3>This order was refunded</h3>
-        <p class="personal-lede">Your free preview stays available; the paid clips are locked again. The order record is kept on this account.</p>
-        ${personalPreviewBlockHTML(clips[0])}
-        <button class="btn-ghost" type="button" data-action="buy">Unlock ${clips.length - 1} more clip${clips.length - 1 === 1 ? "" : "s"} again · ${priceLabel()}</button>
-        <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
-      </div>`;
-  }
-
-  if (flow.step === "order") {
-    const order = flow.order;
-    const clips = highlights.clips;
-    const percent = ORDER_PERCENT[order.status] || 10;
-    const copy = {
-      verifying: ["Confirming your payment…", "We’re checking the payment result. Paid clips won’t start until it’s confirmed."],
-      paid: ["Payment confirmed", "Preparing your cloud clips…"],
-      generating: ["Making your highlights…", "Cloud processing is running. You can leave this page and come back."],
-      ready: ["Your highlights are ready", "All clips are unlocked for this account."]
-    }[order.status] || ["Order in progress", ""];
-
-    if (order.status === "ready") {
-      return `
-        <div class="personal-card">
-          ${flowBackHTML()}
-          ${head}
-          <div class="overline">Unlocked</div>
-          <h3>${copy[0]}</h3>
-          <p class="personal-lede">${copy[1]} ${clips.length} clips from this match — your free preview and the ${clips.length - 1} unlocked clip${clips.length - 1 === 1 ? "" : "s"}.</p>
-          <div class="unlocked-list">
-            ${clips.map((clip) => `
-              <button class="clip-row" type="button" data-action="play-personal" data-clip-id="${escapeHTML(clip.id)}">
-                <img src="${escapeHTML(clip.thumb)}" alt="">
-                <span class="clip-copy"><strong>${escapeHTML(clip.title)}</strong><span>${escapeHTML(clip.minute || "")} · ${escapeHTML(clip.duration || "")}</span></span>
-                <span class="clip-play"><svg class="ico"><use href="#i-play"></use></svg></span>
-              </button>`).join("")}
-          </div>
-          <div class="order-line"><span>Order #${escapeHTML(order.id.slice(-6))}</span><span>${priceLabel()} · Paid</span></div>
-          <button class="text-btn" type="button" data-action="refund-order" data-order-id="${escapeHTML(order.id)}">Demo: refund this order</button>
-          <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
-        </div>`;
-    }
-
-    return `
-      <div class="personal-card order-card">
-        ${flowBackHTML()}
-        ${head}
-        <div class="overline">Order #${escapeHTML(order.id.slice(-6))}</div>
-        <h3>${copy[0]}</h3>
-        <p class="personal-lede">${copy[1]}</p>
-        ${personalPreviewBlockHTML(clips[0], "Free preview · still yours")}
-        <div class="order-progress" aria-hidden="true"><span style="width:${percent}%"></span></div>
-        <div class="order-line"><span>${priceLabel()} USD</span><span>${percent}%</span></div>
-        <button class="btn-ghost" type="button" data-action="order-advance" data-order-id="${escapeHTML(order.id)}">Check order status</button>
-        <button class="text-btn" type="button" data-action="order-cancel" data-order-id="${escapeHTML(order.id)}">Cancel order</button>
-        <p class="fineprint">Checking again only looks up this order — it never places a second charge.</p>
       </div>`;
   }
 
   return `<div class="personal-card">${flowBackHTML()}${head}<p class="personal-lede">Personal highlights are not available for this match yet.</p></div>`;
 }
 
-function renderPersonalSection() {
-  const host = $("#personalSection");
+function personalOnlyEntries(account) {
+  if (!account || !match) return [];
+  return (match.roster || []).filter((entry) => {
+    const group = entryHighlights(match.code, entry);
+    if (!group || !group.clips || !group.clips.length) return false;
+    return personalClaimHistory(match.code, entry.entryId, account).length > 0;
+  });
+}
+
+function hasPersonalOnlyContent(account) {
+  if (!match || !account || hasRecapAccess(match, account)) return false;
+  if (!(match.state === "final" && match.analysis === true && match.media && match.media.state === "ready")) return false;
+  return personalOnlyEntries(account).length > 0;
+}
+
+function renderPersonalHost(host, personalOnly) {
   if (!host) return;
-
-  const allowed = view === "game" && match && match.state === "final" && match.analysis === true
-    && match.media.state === "ready" && isSignedIn()
-    && hasRecapAccess(match, currentAccount().contact)
-    && rosterCandidates().length > 0
-    && rosterCandidates().some((profile) => {
-      const group = highlightsFor(match.code, profile.id);
-      return Boolean(group && group.clips && group.clips.length);
-    });
-
-  if (!allowed) {
+  const account = currentAccount();
+  const baseReady = view === "game" && match && match.state === "final" && match.analysis === true
+    && match.media && match.media.state === "ready" && account;
+  const allowed = Boolean(baseReady && (personalOnly ? hasPersonalOnlyContent(account) : hasRecapAccess(match, account)));
+  let candidates = allowed ? (personalOnly ? personalOnlyEntries(account) : rosterCandidates()) : [];
+  if (!allowed || !candidates.length) {
     host.hidden = true;
     host.innerHTML = "";
     return;
   }
 
-  host.hidden = false;
-
-  if (personalUI.requestClaimId) {
-    const claim = personal.claims.find((item) => item.id === personalUI.requestClaimId);
-    if (claim && claim.playerId) {
+  if (!personalOnly && personalUI.requestClaimId) {
+    const claim = personal.claims.find((item) => item.id === personalUI.requestClaimId && item.accountId === account.accountId);
+    if (claim && claim.entryId) {
       personalUI.requestClaimId = null;
-      personalUI.selectedPlayerId = claim.playerId;
+      personalUI.selectedEntryId = claim.entryId;
     } else if (claim) {
+      host.hidden = false;
       host.innerHTML = requestClaimHTML(claim);
       return;
     } else {
@@ -2279,283 +2747,322 @@ function renderPersonalSection() {
     }
   }
 
-  if (!personalUI.selectedPlayerId && !personalUI.browsing) {
-    /* Exactly one authorized (or pre-authorized) player → go straight in.
-       Several → let the visitor pick; none → the Find My Highlights chooser. */
-    const account = currentAccount();
-    const authorized = rosterCandidates().filter((profile) => isGuardianOf(profile.id, account.contact)
-      || approvedClaimsFor(account.contact, profile.id).length > 0
-      || isPreauthorized(match.code, profile.id, account.contact));
-    if (authorized.length === 1) personalUI.selectedPlayerId = authorized[0].id;
+  const allowedIds = new Set(candidates.map((entry) => entry.entryId));
+  if (!personalUI.selectedEntryId && !personalUI.browsing) {
+    const authorized = candidates.filter((entry) => hasApprovedEntryClaim(account, match.code, entry.entryId));
+    if (authorized.length === 1) personalUI.selectedEntryId = authorized[0].entryId;
+  }
+  if (personalUI.selectedEntryId && !allowedIds.has(personalUI.selectedEntryId)) {
+    personalUI.selectedEntryId = null;
   }
 
-  if (personalUI.selectedPlayerId) {
-    if (!isRosterCandidate(personalUI.selectedPlayerId)) { personalUI.selectedPlayerId = null; }
-    else { host.innerHTML = personalFlowHTML(personalUI.selectedPlayerId); return; }
+  host.hidden = false;
+  if (personalUI.selectedEntryId) {
+    host.innerHTML = personalFlowHTML(personalUI.selectedEntryId);
+    return;
   }
-
-  host.innerHTML = personalIntroHTML(rosterCandidates());
+  host.innerHTML = personalIntroHTML(candidates, { personalOnly });
 }
 
-function isRosterCandidate(playerId) {
-  return Boolean(PLAYERS[playerId]) && rosterCandidates().some((item) => item.id === playerId);
+function renderPersonalSection() {
+  renderPersonalHost($("#personalSection"), false);
+  renderPersonalHost($("#personalOnlySection"), true);
+}
+
+function candidateEntriesForClaim(claim) {
+  if (!match || !claim) return [];
+  const wantedName = slug(claim.name || "");
+  if (!wantedName) return [];
+  const wantedNumber = normNumber(claim.number || "");
+  return (match.roster || []).filter((entry) => slug(entry.name) === wantedName
+    && (!wantedNumber || normNumber(entry.number) === wantedNumber));
 }
 
 function requestClaimHTML(claim) {
-  const waiting = claim.status === "pending";
-  const cards = {
-    pending: ["Request sent", "A team manager checks this claim before any private clip is shown. You’ll see the result on this link."],
-    approved: ["Request approved", "The organiser matched your request to this match."],
-    declined: ["Request not approved", "The organiser didn’t confirm this request. You can send a corrected request."],
-    released: ["Request closed", "This request is no longer active."]
-  }[claim.status] || ["Request", ""];
-
+  const account = currentAccount();
+  if (!account || claim.accountId !== account.accountId) return "";
+  const candidates = !claim.entryId ? candidateEntriesForClaim(claim) : [];
+  const candidateButtons = candidates.map((entry) => `
+    <button class="candidate" type="button" data-action="claim-pick-entry" data-claim-id="${escapeHTML(claim.id)}" data-entry-id="${escapeHTML(entry.entryId)}">
+      <span class="candidate-avatar" style="background:${hexToRgba(validAccent(entry.accent), 0.16)};color:${validAccent(entry.accent)}">${escapeHTML(initials(entry.name))}</span>
+      <span class="candidate-copy"><strong>${escapeHTML(entry.name)}${entry.number ? ` #${escapeHTML(entry.number)}` : ""}</strong><span>${escapeHTML(entry.position || "")} · roster entry</span></span>
+      <svg class="ico candidate-arrow"><use href="#i-chevron"></use></svg>
+    </button>`).join("");
   return `
     <div class="personal-card">
       <button class="text-btn personal-back" type="button" data-action="request-back">← Find My Highlights</button>
-      <div class="overline">${escapeHTML(cards[0])}</div>
+      <div class="overline">Request received · Mock</div>
       <h3>${escapeHTML(claim.name || "Your player")}${claim.number ? ` #${escapeHTML(claim.number)}` : ""}</h3>
-      <p class="personal-lede">${escapeHTML(cards[1])}</p>
-      ${waiting ? mockReviewHTML(claim) : `<button class="btn-ghost" type="button" data-action="request-back">Back</button>`}
+      <p class="personal-lede">This request covers one game only. It won’t add you to the team.</p>
+      ${claim.entryId ? "" : candidates.length
+        ? `<p class="personal-lede">We found ${candidates.length === 1 ? "one possible roster entry" : `${candidates.length} possible roster entries`}. Choose the one that is you or your child. Choosing only tells us where to check — it doesn’t approve the request.</p><div class="candidate-grid claim-candidates">${candidateButtons}</div>`
+        : `<p class="personal-lede">We couldn’t verify your participation in this game. We couldn’t match a roster entry from that name and number. Ask the organiser which sign-up source they used for this game, then try again.</p>`}
+      <p class="fineprint">The web mock never creates a long-term Player ID and has no Approve or Decline control.</p>
+      <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${escapeHTML(claim.id)}">Withdraw request</button>
     </div>`;
 }
 
-/* ── Personal flow actions ─────────────────────────────── */
+/* ── Personal flow actions (all scoped to the signed-in Account ID) ─── */
 
-function setClaimStatus(claim, status) {
+function setClaimStatus(claim, status, extra = {}) {
   claim.status = status;
+  Object.assign(claim, extra);
+  claim.version = (claim.version || 1) + 1;
   claim.updatedAt = new Date().toISOString();
   savePersonal();
 }
 
 function handleClaimSubmit(relation) {
   const account = currentAccount();
-  const playerId = personalUI.selectedPlayerId;
-  if (!account || !playerId) return;
-  const profile = PLAYERS[playerId];
-  const preauthorized = isPreauthorized(match.code, playerId, account.contact);
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!account || !entry) return;
+  if (hasApprovedEntryClaim(account, match.code, entry.entryId)) {
+    showToast("This account already has verified access for this entry");
+    return;
+  }
+  const pending = personal.claims.some((claim) => claim.accountId === account.accountId
+    && claim.gameId === match.code && claim.entryId === entry.entryId
+    && ["pending", "needs_info", "disputed"].includes(effectiveClaimStatus(claim)));
+  if (pending) {
+    showToast("This request is already on file — no need to submit it again");
+    renderPersonalSection();
+    return;
+  }
   const claim = {
     id: `claim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    account: account.contact,
+    accountId: account.accountId,
     gameId: match.code,
-    playerId,
-    name: profile.name,
-    number: profile.number,
+    entryId: entry.entryId,
+    playerId: entry.playerId || null,
+    name: entry.name,
+    number: entry.number,
     relation,
-    status: preauthorized ? "approved" : "pending",
-    source: preauthorized ? (isGuardianOf(playerId, account.contact) ? "guardian" : "checkin") : "request",
+    status: "pending",
+    source: "request",
+    version: 1,
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    expiresAt: null,
+    reason: null
   };
   personal.claims.push(claim);
   savePersonal();
   renderPersonalSection();
-  showToast(preauthorized ? "Access confirmed — your preview is ready" : "Claim sent for review");
+  showToast("Request sent — we’ll show the result here");
 }
 
-function handleClaimReview(claimId, status) {
-  const claim = personal.claims.find((item) => item.id === claimId);
-  if (!claim) return;
-  if (!claim.playerId) {
-    if (status === "approved") {
-      const roster = rosterCandidates();
-      const matchByName = roster.find((p) => slug(p.name) === slug(claim.name));
-      if (matchByName) {
-        claim.playerId = matchByName.id;
-        setClaimStatus(claim, "approved");
-        personalUI.requestClaimId = null;
-        personalUI.selectedPlayerId = matchByName.id;
-        renderPersonalSection();
-        showToast(`Matched to ${matchByName.name}`);
-        return;
-      }
-      setClaimStatus(claim, "approved");
-      renderPersonalSection();
-      showToast("Approved — the organiser will follow up about this player");
-      return;
-    }
-    setClaimStatus(claim, "declined");
-    renderPersonalSection();
-    showToast("Request declined");
-    return;
-  }
-  setClaimStatus(claim, status);
+function handleClaimPickEntry(claimId, entryId) {
+  const account = currentAccount();
+  const claim = personal.claims.find((item) => item.id === claimId && item.accountId === (account && account.accountId));
+  const entry = findEntry(entryId);
+  if (!account || !claim || !entry || claim.entryId) return;
+  if (!["needs_info", "pending"].includes(effectiveClaimStatus(claim))) return;
+  claim.entryId = entry.entryId;
+  claim.playerId = entry.playerId || null;
+  claim.name = entry.name;
+  claim.number = entry.number;
+  claim.status = "pending";
+  claim.missing = null;
+  claim.version = (claim.version || 1) + 1;
+  claim.updatedAt = new Date().toISOString();
+  savePersonal();
+  personalUI.requestClaimId = null;
+  personalUI.selectedEntryId = entry.entryId;
   renderPersonalSection();
-  showToast(status === "approved" ? "Claim approved" : "Claim declined");
+  showToast("Entry added to the same request — still waiting for verification");
 }
 
 function handleClaimRetry(claimId) {
-  const claim = personal.claims.find((item) => item.id === claimId);
-  if (!claim) return;
+  const account = currentAccount();
+  const claim = personal.claims.find((item) => item.id === claimId && item.accountId === (account && account.accountId));
+  if (!account || !claim) return;
+  const status = effectiveClaimStatus(claim);
+  if (status === "pending") {
+    showToast("We’re still checking your request. You don’t need to submit it again.");
+    return;
+  }
+  if (status === "needs_info" && !claim.entryId) {
+    showToast("Choose a participation record before checking again");
+    return;
+  }
+  if (!["needs_info", "expired", "rejected"].includes(status)) {
+    showToast(status === "approved" ? "This request is approved" : "That request is closed. Send a new request instead.");
+    return;
+  }
+  /* Same claim, same ID: evidence retries do not open a parallel request. */
   claim.status = "pending";
+  claim.missing = null;
+  claim.version = (claim.version || 1) + 1;
   claim.updatedAt = new Date().toISOString();
   savePersonal();
   renderPersonalSection();
-  showToast("Request sent again");
+  showToast("Checking this request again — same request ID");
 }
 
 function handleClaimReclaim() {
   const account = currentAccount();
-  const playerId = personalUI.selectedPlayerId;
-  if (!account || !playerId) return;
-  const profile = PLAYERS[playerId];
-  /* After a release, a new claim always waits for the organiser — it is never
-     auto-approved by the old guardian/pre-authorization match. */
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!account || !entry) return;
+  if (hasApprovedEntryClaim(account, match.code, entry.entryId)) {
+    showToast("This account already has access for this entry");
+    return;
+  }
+  const active = personal.claims.some((claim) => claim.accountId === account.accountId
+    && claim.gameId === match.code && claim.entryId === entry.entryId
+    && ["pending", "needs_info", "disputed"].includes(effectiveClaimStatus(claim)));
+  if (active) {
+    showToast("This request is already in progress");
+    renderPersonalSection();
+    return;
+  }
   personal.claims.push({
     id: `claim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    account: account.contact,
+    accountId: account.accountId,
     gameId: match.code,
-    playerId,
-    name: profile.name,
-    number: profile.number,
+    entryId: entry.entryId,
+    playerId: entry.playerId || null,
+    name: entry.name,
+    number: entry.number,
     relation: "self",
     status: "pending",
     source: "request",
+    version: 1,
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    expiresAt: null,
+    reason: null
   });
   savePersonal();
   renderPersonalSection();
+  showToast("New request sent — the old claim stays closed");
+}
+
+function handleWithdrawClaim(claimId) {
+  const account = currentAccount();
+  const claim = personal.claims.find((item) => item.id === claimId && item.accountId === (account && account.accountId));
+  if (!account || !claim) return;
+  const status = effectiveClaimStatus(claim);
+  if (!["pending", "needs_info", "disputed"].includes(status)) {
+    showToast("Only an open request can be withdrawn");
+    return;
+  }
+  setClaimStatus(claim, "withdrawn");
+  renderPersonalSection();
+  showToast("Request withdrawn — this claim is closed");
 }
 
 function handleReleaseClaim() {
   const account = currentAccount();
-  const playerId = personalUI.selectedPlayerId;
-  if (!account || !playerId) return;
-  const history = personalClaimHistory(match.code, playerId, account.contact);
-  const last = history[history.length - 1];
-  if (last) setClaimStatus(last, "released");
-  const entitlement = entitlementFor(match.code, playerId);
-  if (entitlement) { entitlement.reported = false; entitlement.confirmed = false; }
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!account || !entry) return;
+  const approved = personal.claims.filter((claim) => claim.accountId === account.accountId
+    && claim.gameId === match.code && claim.entryId === entry.entryId
+    && effectiveClaimStatus(claim) === "approved");
+  if (!approved.length) {
+    showToast("There is no active access to release");
+    return;
+  }
+  approved.forEach((claim) => {
+    claim.status = "revoked";
+    claim.revokedAt = new Date().toISOString();
+    claim.updatedAt = new Date().toISOString();
+    claim.version = (claim.version || 1) + 1;
+  });
+  const entitlement = entitlementFor(match.code, entry.entryId);
+  if (entitlement) {
+    entitlement.reported = false;
+    entitlement.confirmed = false;
+    entitlement.unlockedClipIds = [];
+    entitlement.status = "revoked";
+    entitlement.revokedAt = new Date().toISOString();
+  }
   savePersonal();
   renderPersonalSection();
   showToast("Claim released — personal access stopped");
 }
 
 function handleTrialConfirm() {
-  const playerId = personalUI.selectedPlayerId;
-  if (!playerId) return;
-  const entitlement = ensureEntitlement(match.code, playerId);
-  if (!entitlement) return;
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!entry) return;
+  const entitlement = ensureEntitlement(match.code, entry.entryId);
+  if (!entitlement) {
+    showToast("Verify this claim before confirming a preview");
+    return;
+  }
   entitlement.trialSeen = true;
   entitlement.confirmed = true;
   entitlement.confirmedAt = new Date().toISOString();
+  entitlement.unlockedClipIds = [];
   savePersonal();
   renderPersonalSection();
-  showToast("Confirmed — you’re viewing as this player");
+  showToast("Confirmed — this clip is free and stays yours");
 }
 
 function handleTrialReport() {
-  const playerId = personalUI.selectedPlayerId;
-  if (!playerId) return;
-  const entitlement = ensureEntitlement(match.code, playerId);
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!entry) return;
+  const entitlement = ensureEntitlement(match.code, entry.entryId);
   if (!entitlement) return;
   entitlement.reported = true;
   savePersonal();
   renderPersonalSection();
-  showToast("Claim paused for review — no charge");
+  showToast("Clips paused — no charge was made");
 }
 
 function handleTrialUndo() {
-  const entitlement = entitlementFor(match.code, personalUI.selectedPlayerId);
+  const entry = findEntry(personalUI.selectedEntryId);
+  if (!entry) return;
+  const account = currentAccount();
+  const entitlement = entitlementFor(match.code, entry.entryId);
   if (!entitlement) return;
+  /* Undo only clears the self-report. It cannot recreate a released claim or
+     restore an expired verification. */
+  if (!account || !hasApprovedEntryClaim(account, match.code, entry.entryId)) {
+    renderPersonalSection();
+    showToast("This claim has no active access to restore");
+    return;
+  }
   entitlement.reported = false;
   savePersonal();
   renderPersonalSection();
 }
 
-function scheduleOrder(orderId) {
-  if (orderTimers[orderId]) return;
-  const order = personal.orders[orderId];
-  if (!order || !["verifying", "paid", "generating"].includes(order.status)) return;
-  orderTimers[orderId] = window.setTimeout(() => {
-    delete orderTimers[orderId];
-    advanceOrder(orderId, false);
-  }, order.status === "verifying" ? 1100 : 1300);
-}
+/* ── Clip authorization: match replay and private personal clips differ ── */
 
-function advanceOrder(orderId, manual) {
-  const order = personal.orders[orderId];
-  if (!order) return;
-  const next = ORDER_NEXT[order.status];
-  if (!next) {
-    if (manual) showToast("No change — this order is final");
-    return;
-  }
-  order.status = next;
-  order.updatedAt = new Date().toISOString();
-  savePersonal();
-  renderPersonalSection();
-  if (view === "player") renderPlayerPage();
-  if (manual) showToast(next === "ready" ? "Order ready — clips unlocked" : `Order: ${next}`);
-  if (next !== "ready") scheduleOrder(orderId);
-}
-
-function resumeOrders() {
-  Object.keys(personal.orders || {}).forEach((orderId) => {
-    const order = personal.orders[orderId];
-    if (order && ["verifying", "paid", "generating"].includes(order.status)) scheduleOrder(orderId);
-  });
-}
-
-function handleBuyHighlights() {
+function clipAccessState(clipId, targetGameId) {
+  const found = locateClip(clipId);
+  if (!found) return { allowed: false, found: null };
+  if (targetGameId && found.gameId !== targetGameId) return { allowed: false, found };
+  const game = MATCHES[found.gameId];
   const account = currentAccount();
-  const playerId = personalUI.selectedPlayerId;
-  if (!account || !playerId) return;
-  const entitlement = ensureEntitlement(match.code, playerId);
-  if (!entitlement) return;
-  const previous = entitlement.orderId ? personal.orders[entitlement.orderId] : null;
-  if (previous && !["cancelled", "refunded"].includes(previous.status)) {
-    renderPersonalSection();
-    return;
-  }
-  const order = {
-    id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    account: account.contact,
-    gameId: match.code,
-    playerId,
-    amountCents: HIGHLIGHT_PRICE_CENTS,
-    currency: "USD",
-    status: "verifying",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-  personal.orders[order.id] = order;
-  entitlement.orderId = order.id;
-  savePersonal();
-  renderPersonalSection();
-  scheduleOrder(order.id);
-  showToast("Confirming payment…");
-}
-
-function handleOrderCancel(orderId) {
-  const order = personal.orders[orderId];
-  if (!order || order.status === "ready") return;
-  order.status = "cancelled";
-  order.updatedAt = new Date().toISOString();
-  savePersonal();
-  renderPersonalSection();
-  showToast("Order cancelled — no charge");
-}
-
-function handleOrderRefund(orderId) {
-  const order = personal.orders[orderId];
-  if (!order) return;
-  order.status = "refunded";
-  order.updatedAt = new Date().toISOString();
-  savePersonal();
-  if (view === "player") renderPlayerPage();
-  renderPersonalSection();
-  showToast("Refunded — back to the free preview");
+  if (!game || !account) return { allowed: false, found };
+  if (found.scope === "match") return { allowed: hasRecapAccess(game, account), found };
+  const entry = found.entryId ? (game.roster || []).find((item) => item.entryId === found.entryId) : null;
+  if (!entry) return { allowed: false, found };
+  if (!hasApprovedEntryClaim(account, found.gameId, entry.entryId)) return { allowed: false, found };
+  const entitlement = entitlementFor(found.gameId, entry.entryId);
+  if (entitlement && entitlement.reported) return { allowed: false, found };
+  const group = entryHighlights(found.gameId, entry);
+  const index = group && Array.isArray(group.clips) ? group.clips.findIndex((item) => item.id === clipId) : -1;
+  if (index < 0) return { allowed: false, found };
+  if (index === 0) return { allowed: true, found, entry };
+  const unlocked = entitlement && entitlement.confirmed === true
+    && Array.isArray(entitlement.unlockedClipIds) && entitlement.unlockedClipIds.includes(clipId);
+  return { allowed: Boolean(unlocked), found, entry };
 }
 
 function handlePlayPersonalClip(clipId) {
-  const found = locateClip(clipId);
-  if (!found) return;
+  const access = clipAccessState(clipId);
+  if (!access.allowed) {
+    showToast("This clip isn’t available to this account");
+    return;
+  }
+  const found = access.found;
   const game = MATCHES[found.gameId] || match;
+  const entry = found.entryId && game ? (game.roster || []).find((item) => item.entryId === found.entryId) : null;
   const profile = found.playerId ? PLAYERS[found.playerId] : null;
-  const meta = `${game ? game.title : ""}${profile ? ` · ${profile.name}` : ""}`;
-  openClip(found.clip.title, meta, { gameId: found.gameId, clipId, thumb: found.clip.thumb });
+  const meta = `${game ? game.title : ""}${entry ? ` · ${entry.name}` : (profile ? ` · ${profile.name}` : "")}`;
+  openClip(found.clip.title, meta, { gameId: found.gameId, clipId, thumb: found.clip.thumb, accessVerified: true });
 }
 
 function handleRequestSubmit(event) {
@@ -2568,58 +3075,70 @@ function handleRequestSubmit(event) {
   const relation = $("#claimReqRelation")?.value === "self" ? "self" : "parent";
   const claim = {
     id: `claim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    account: account.contact,
+    accountId: account.accountId,
     gameId: match.code,
+    entryId: null,
     playerId: null,
     name,
     number,
     relation,
-    status: "pending",
+    status: "needs_info",
     source: "request",
+    version: 1,
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    missing: "participation_record",
+    reason: null
   };
   personal.claims.push(claim);
   savePersonal();
   personalUI.requestOpen = false;
   personalUI.requestClaimId = claim.id;
   renderPersonalSection();
-  showToast("Claim request sent");
+  showToast("Request saved — choose a matching participation record");
 }
 
+/* Purchases are intentionally disabled in the product page: no channel, live
+   quote or delivery state is connected. The isolated mock-fixtures page is the
+   only place that shows the contract's order responses. */
+function resumeOrders() {}
+function advanceOrder() { showToast("This mock can’t change an order status"); }
+function handleBuyHighlights() { showToast("Purchases aren’t available in this mock"); }
+function handleOrderRefund() { showToast("Refunds follow the original payment channel — not available here"); }
+
 function onPersonalClick(event) {
-  // The avatar is an <a> to the Player UniLink page inside the candidate button.
-  // Let navigation happen instead of also choosing this player for a claim flow.
-  if (event.target.closest("a.avatar-link")) return;
   const target = event.target.closest("[data-action]");
   if (!target) return;
   const action = target.dataset.action;
 
   switch (action) {
-    case "choose-player":
-      personalUI.selectedPlayerId = target.dataset.playerId;
+    case "choose-entry":
+      personalUI.selectedEntryId = target.dataset.entryId;
       personalUI.requestClaimId = null;
       personalUI.browsing = false;
       renderPersonalSection();
       break;
     case "choose-back":
-      personalUI.selectedPlayerId = null;
+      personalUI.selectedEntryId = null;
       personalUI.browsing = true;
       renderPersonalSection();
       break;
     case "claim-submit":
       handleClaimSubmit(target.dataset.relation === "self" ? "self" : "parent");
       break;
-    case "claim-approve":
-      handleClaimReview(target.dataset.claimId, "approved");
-      break;
-    case "claim-decline":
-      handleClaimReview(target.dataset.claimId, "declined");
+    case "claim-check":
+      handleClaimRetry(target.dataset.claimId);
       break;
     case "claim-retry":
       handleClaimRetry(target.dataset.claimId);
       break;
-    case "reclaim":
+    case "claim-withdraw":
+      handleWithdrawClaim(target.dataset.claimId);
+      break;
+    case "claim-pick-entry":
+      handleClaimPickEntry(target.dataset.claimId, target.dataset.entryId);
+      break;
+    case "claim-reclaim":
       handleClaimReclaim();
       break;
     case "release-claim":
@@ -2636,18 +3155,6 @@ function onPersonalClick(event) {
       break;
     case "trial-undo":
       handleTrialUndo();
-      break;
-    case "buy":
-      handleBuyHighlights();
-      break;
-    case "order-advance":
-      advanceOrder(target.dataset.orderId, true);
-      break;
-    case "order-cancel":
-      handleOrderCancel(target.dataset.orderId);
-      break;
-    case "refund-order":
-      handleOrderRefund(target.dataset.orderId);
       break;
     case "play-personal":
       handlePlayPersonalClip(target.dataset.clipId);
@@ -2739,26 +3246,77 @@ function renderRecapProgress() {
 
 /* ── Team page (/team/<teamID>/) ─────────────────────────── */
 
+function teamRoleFor(teamId, accountId) {
+  if (!accountId) return null;
+  return TEAM_ROLES.find((role) => role.teamId === teamId && role.accountId === accountId
+    && role.status === "active" && (!role.expiresAt || Date.parse(role.expiresAt) > Date.now())) || null;
+}
+
+function teamAccessState(teamId) {
+  const account = currentAccount();
+  if (!account) return { allowed: false, reason: "signed_out", role: null, account: null };
+  const record = teamRoleFor(teamId, account.accountId);
+  if (!record) return { allowed: false, reason: "no_access", role: null, account };
+  return {
+    allowed: true,
+    role: record.role,
+    record,
+    account,
+    canManage: record.role === "owner" || record.role === "manager",
+    canViewRoster: record.role !== "viewer"
+  };
+}
+
 function teamSettingsFor(teamId) {
-  if (!personal.teamSettings[teamId]) personal.teamSettings[teamId] = { autoShare: false, excluded: [] };
-  if (!Array.isArray(personal.teamSettings[teamId].excluded)) personal.teamSettings[teamId].excluded = [];
-  return personal.teamSettings[teamId];
+  const access = teamAccessState(teamId);
+  if (!access.allowed || !access.canManage) return null;
+  const key = `${access.account.accountId}|${teamId}`;
+  if (!isRecord(personal.teamSettings[key])) personal.teamSettings[key] = { autoShare: false, hidden: [] };
+  if (!Array.isArray(personal.teamSettings[key].hidden)) personal.teamSettings[key].hidden = [];
+  return personal.teamSettings[key];
+}
+
+/* Latest status per team + game + publication kind. Two published rows for
+   the same item still produce one entry; a later withdrawn row wins. */
+function publicationViewFor(teamId) {
+  const latest = {};
+  PUBLICATIONS.forEach((record) => {
+    if (record.teamId !== teamId) return;
+    const key = `${record.gameId}|${record.kind}`;
+    if (!latest[key] || String(record.at || "") >= String(latest[key].at || "")) latest[key] = record;
+  });
+  const byGame = {};
+  Object.values(latest).forEach((record) => {
+    if (record.status !== "published") return;
+    const view = byGame[record.gameId] || { schedule: false, recording: false };
+    if (record.kind === "schedule" || record.kind === "recording") view[record.kind] = true;
+    byGame[record.gameId] = view;
+  });
+  return byGame;
 }
 
 function teamGames(teamId) {
-  const settings = teamSettingsFor(teamId);
-  const excluded = settings.excluded;
-  const all = Object.values(MATCHES).filter((game) => (game.teamIds || []).includes(teamId));
-  const keep = (game) => !excluded.includes(game.code);
+  const access = teamAccessState(teamId);
+  const empty = { settings: null, all: [], published: [], live: [], upcoming: [], cancelled: [], history: [], scheduleOnly: [], excluded: [], canManage: false };
+  if (!access.allowed) return empty;
+  const settings = access.canManage ? teamSettingsFor(teamId) : null;
+  const hidden = settings ? settings.hidden : [];
+  const publishedView = publicationViewFor(teamId);
+  const published = Object.keys(publishedView).map((code) => MATCHES[code]).filter(Boolean);
   const byTime = (a, b) => String(a.sortTime || "").localeCompare(String(b.sortTime || ""));
+  const visible = published.filter((game) => !hidden.includes(game.code))
+    .map((game) => ({ ...game, __pub: publishedView[game.code] }));
   return {
     settings,
-    all,
-    live: all.filter((game) => game.state === "live" && keep(game)).sort(byTime),
-    upcoming: all.filter((game) => game.state === "scheduled" && keep(game)).sort(byTime),
-    cancelled: all.filter((game) => game.state === "cancelled" && keep(game)).sort(byTime),
-    history: all.filter((game) => game.state === "final" && game.cloudShared && keep(game)).sort((a, b) => byTime(b, a)),
-    excluded: all.filter((game) => excluded.includes(game.code))
+    canManage: access.canManage,
+    published,
+    all: visible,
+    live: visible.filter((game) => game.__pub.schedule && game.state === "live").sort(byTime),
+    upcoming: visible.filter((game) => game.__pub.schedule && game.state === "scheduled").sort(byTime),
+    cancelled: visible.filter((game) => game.__pub.schedule && game.state === "cancelled").sort(byTime),
+    history: visible.filter((game) => game.__pub.recording && game.state === "final").sort((a, b) => byTime(b, a)),
+    scheduleOnly: visible.filter((game) => game.__pub.schedule && !game.__pub.recording && game.state === "final").sort((a, b) => byTime(b, a)),
+    excluded: published.filter((game) => hidden.includes(game.code))
   };
 }
 
@@ -2772,7 +3330,7 @@ function teamLiveCard(game) {
       <div class="team-game-top">${pill}<span class="team-game-date">${escapeHTML(game.dateShort || "")}</span></div>
       <strong class="team-game-title">${escapeHTML(game.title)}</strong>
       <div class="team-game-score">${escapeHTML(String(game.homeScore))} – ${escapeHTML(String(game.awayScore))} <span>· ${escapeHTML(String(game.liveMinute))}′</span></div>
-      <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>${down ? "Retry the stream →" : "Watch live →"}</span></span>
+      <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>${down ? "Live access is checked again →" : "Live access is checked again →"}</span></span>
     </a>`;
 }
 
@@ -2782,7 +3340,7 @@ function teamUpcomingCard(game) {
     : "";
   return `
     <a class="team-game" href="game/${encodeURIComponent(game.code)}/">
-      <div class="team-game-top"><span class="team-game-date">${escapeHTML(game.dateLabel || game.dateShort || "")}</span><span class="team-pill">Published</span></div>
+      <div class="team-game-top"><span class="team-game-date">${escapeHTML(game.dateLabel || game.dateShort || "")}</span><span class="team-pill">Schedule shared</span></div>
       <strong class="team-game-title">${escapeHTML(game.title)}</strong>
       <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>View match →</span></span>
       ${moved}
@@ -2796,7 +3354,7 @@ function teamHistoryCard(game) {
     : media.state === "processing" || media.state === "uploading"
       ? `Processing · ${media.percent || 0}%`
       : media.state === "failed" ? "Processing failed" : "No recording";
-  const chip = media.state === "ready" ? "Final · Cloud shared" : "Final";
+  const chip = media.state === "ready" ? "Final · Recording shared" : "Final · Recording listed";
   return `
     <a class="team-game is-history" href="game/${encodeURIComponent(game.code)}/">
       <div class="team-game-top"><span class="team-game-date">${escapeHTML(game.dateLabel || game.dateShort || "")}</span><span class="team-pill">${chip}</span></div>
@@ -2804,6 +3362,16 @@ function teamHistoryCard(game) {
       <div class="team-game-score">${escapeHTML(String(game.homeScore))} – ${escapeHTML(String(game.awayScore))}</div>
       <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>${stateText}</span></span>
     </a>`;
+}
+
+function teamScheduleOnlyCard(game) {
+  return `
+    <div class="team-game is-history">
+      <div class="team-game-top"><span class="team-game-date">${escapeHTML(game.dateLabel || game.dateShort || "")}</span><span class="team-pill">Recording not shared</span></div>
+      <strong class="team-game-title">${escapeHTML(game.title)}</strong>
+      <div class="team-game-score">${escapeHTML(String(game.homeScore))} – ${escapeHTML(String(game.awayScore))}</div>
+      <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>No recording permission for this team</span></span>
+    </div>`;
 }
 
 function teamSectionHTML(title, count, cards) {
@@ -2815,8 +3383,55 @@ function teamSectionHTML(title, count, cards) {
     </section>`;
 }
 
+function teamGateHTML(access) {
+  if (!access.account) {
+    return `
+      <div class="player-locked team-locked">
+        <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+        <div class="overline">Private team</div>
+        <h3>This team is private. Sign in with the invited account.</h3>
+        <p>The team link only points to the team. Signing in rechecks whether this account has been given access.</p>
+        <button class="btn-primary" type="button" data-action="signin">Sign in</button>
+        <p class="fineprint">A team link is not access. Roster, schedule and recordings stay hidden until the account is authorized.</p>
+      </div>`;
+  }
+  return `
+    <div class="player-locked team-locked">
+      <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+      <div class="overline">Private team</div>
+      <h3>This team hasn’t been shared with this account.</h3>
+      <p>You’re signed in as <strong>${escapeHTML(access.account.masked)}</strong>. Use the invited account to see this team’s schedule and shared recordings.</p>
+      <button class="btn-primary" type="button" data-action="switch-account">Switch account</button>
+      <p class="fineprint">Expired, pending and revoked invitations are not access.</p>
+    </div>`;
+}
+
 function renderTeamPage() {
   if (!teamInfo) return;
+  const host = $("#teamBody");
+  if (!host) return;
+  const hero = $("#teamHero");
+  const shareButton = $("#teamShareBtn");
+  const access = teamAccessState(teamInfo.id);
+
+  /* Authorization is decided before any team name, venue, schedule, roster
+     or share metadata is rendered. */
+  if (!access.allowed) {
+    if (hero) hero.hidden = true;
+    if (shareButton) shareButton.hidden = true;
+    const crest = $("#teamCrest");
+    if (crest) crest.textContent = "";
+    const name = $("#teamName");
+    if (name) name.textContent = "";
+    const meta = $("#teamMeta");
+    if (meta) meta.textContent = "";
+    host.innerHTML = teamGateHTML(access);
+    syncMeta();
+    return;
+  }
+
+  if (hero) hero.hidden = false;
+  if (shareButton) shareButton.hidden = false;
   const crest = $("#teamCrest");
   if (crest) {
     crest.textContent = teamInfo.initials || initials(teamInfo.name);
@@ -2825,16 +3440,14 @@ function renderTeamPage() {
     crest.style.borderColor = hexToRgba(teamInfo.accent || "#b8f44c", 0.3);
   }
   const name = $("#teamName");
-  if (name) name.textContent = teamInfo.name;
+  if (name) name.innerHTML = `${escapeHTML(teamInfo.name)} <span class="team-code">#${escapeHTML(teamInfo.shortCode || "")}</span>`;
   const meta = $("#teamMeta");
   if (meta) meta.textContent = [teamInfo.sport, teamInfo.league, teamInfo.venue].filter(Boolean).join(" · ");
-  document.title = `${teamInfo.name} · Team · XbotGo UniLink`;
 
-  const host = $("#teamBody");
-  if (!host) return;
   const bucket = teamGames(teamInfo.id);
-
-  let html = "";
+  const roleLabel = access.role.charAt(0).toUpperCase() + access.role.slice(1);
+  const noun = ["Owner", "Manager"].includes(roleLabel) ? "Owner and Manager tools apply to this team only." : "Read-only team page.";
+  let html = `<div class="team-access-line"><span class="team-role-chip">${escapeHTML(roleLabel)}</span><span>Signed in as ${escapeHTML(access.account.masked)} · ${noun}</span></div>`;
   html += teamSectionHTML("Live now", `${bucket.live.length} match${bucket.live.length === 1 ? "" : "es"}`, bucket.live.map(teamLiveCard));
   html += teamSectionHTML("Upcoming", `${bucket.upcoming.length} match${bucket.upcoming.length === 1 ? "" : "es"}`, bucket.upcoming.map(teamUpcomingCard));
   if (bucket.cancelled.length) {
@@ -2845,256 +3458,121 @@ function renderTeamPage() {
         <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>Check-in closed</span></span>
       </div>`));
   }
-  html += teamSectionHTML("Past games · cloud shared", `${bucket.history.length} match${bucket.history.length === 1 ? "" : "es"}`, bucket.history.map(teamHistoryCard));
+  html += teamSectionHTML("Past games · shared recording", `${bucket.history.length} match${bucket.history.length === 1 ? "" : "es"}`, bucket.history.map(teamHistoryCard));
+  html += teamSectionHTML("Past games · schedule only", `${bucket.scheduleOnly.length} match${bucket.scheduleOnly.length === 1 ? "" : "es"}`, bucket.scheduleOnly.map(teamScheduleOnlyCard));
 
-  if (!bucket.live.length && !bucket.upcoming.length && !bucket.cancelled.length && !bucket.history.length) {
-    html += `<div class="team-empty"><span class="unavailable-icon"><svg class="ico"><use href="#i-link"></use></svg></span><h3>Nothing has been shared with this team yet</h3><p>Published schedule and cloud-shared recordings will show up here. Check back after the next match.</p></div>`;
+  if (!bucket.live.length && !bucket.upcoming.length && !bucket.cancelled.length && !bucket.history.length && !bucket.scheduleOnly.length) {
+    html += `<div class="team-empty"><span class="unavailable-icon"><svg class="ico"><use href="#i-link"></use></svg></span><h3>Nothing has been shared with this team yet</h3><p>This team has access to the page, but no schedule or recording has been published to it.</p></div>`;
   }
 
-  const allPublished = bucket.all.filter((game) => game.state === "scheduled" || game.state === "cancelled" || (game.state === "final" && game.cloudShared));
+  if (access.canManage && bucket.settings) {
+    const settings = bucket.settings;
+    const published = bucket.published;
+    html += `
+      <details class="team-settings" id="teamManage">
+        <summary><span>Owner / Manager controls</span><span class="team-settings-hint">mock · ${escapeHTML(roleLabel)} only</span></summary>
+        <div class="team-settings-body">
+          <p class="team-settings-note"><strong>Mock preference.</strong> Saved for this account and this team only. It doesn’t change the shared publication state or another account’s view.</p>
+          <label class="team-toggle">
+            <input type="checkbox" id="teamAutoShare" ${settings.autoShare ? "checked" : ""}>
+            <span><strong>Auto-share preference for new ${escapeHTML(teamInfo.name)} recordings</strong><small>Off by default. In this mock it is only a per-account preference; no match is published automatically and no older game is backfilled.</small></span>
+          </label>
+          <p class="team-settings-note">${settings.autoShare ? "On for this account and team in the mock — no automatic publishing is performed." : "Off — recordings are shared one match at a time."}</p>
+          ${published.length ? `
+            <div class="team-share-list">
+              <p class="overline">Hide from this account’s mock team view</p>
+              ${published.map((game) => `
+                <label class="team-share-row">
+                  <input type="checkbox" data-share-toggle="${escapeHTML(game.code)}" ${settings.hidden.includes(game.code) ? "" : "checked"}>
+                  <span>${escapeHTML(game.title)} <small>${escapeHTML(game.dateShort || "")}</small></span>
+                </label>`).join("")}
+            </div>
+            <p class="fineprint">This local view control doesn’t revoke a shared link or change what other accounts see.</p>` : ""}
+          ${bucket.excluded.length ? `<p class="team-settings-note">Hidden in this mock view: ${bucket.excluded.map((game) => escapeHTML(game.title)).join(", ")}. Restore with the checkbox above.</p>` : ""}
+        </div>
+      </details>`;
+  }
+
+  if (access.canViewRoster) {
+    const roster = (TEAM_ROSTERS[teamInfo.id] || []).filter((member) => member.status === "active");
+    html += `
+      <details class="team-roster">
+        <summary>Official roster <span>visible to this team role</span></summary>
+        <p>Only this team’s seeded member record is shown. There are no links to private Player pages.</p>
+        ${roster.length ? `<ul class="team-player-links">${roster.map((member) => `<li><span>${escapeHTML(member.name)}${member.number ? ` #${escapeHTML(member.number)}` : ""}${member.position ? ` · ${escapeHTML(member.position)}` : ""}</span></li>`).join("")}</ul>` : ""}
+      </details>`;
+  }
+
   html += `
-    <details class="team-settings">
-      <summary><span>Team sharing settings</span><span class="team-settings-hint">organiser preview</span></summary>
-      <div class="team-settings-body">
-        <label class="team-toggle">
-          <input type="checkbox" id="teamAutoShare" ${bucket.settings.autoShare ? "checked" : ""}>
-          <span><strong>Auto-share new recordings with ${escapeHTML(teamInfo.name)}</strong><small>Off by default. Applies only to future matches filmed on this account and confirmed as ${escapeHTML(teamInfo.name)}. It never backfills older games.</small></span>
-        </label>
-        <p class="team-settings-note">${bucket.settings.autoShare ? `On — new recordings will be shared with ${escapeHTML(teamInfo.name)} once processing finishes.` : "Off — recordings are shared one match at a time."}</p>
-        ${allPublished.length ? `
-          <div class="team-share-list">
-            <p class="overline">Games on this team page</p>
-            ${allPublished.map((game) => `
-              <label class="team-share-row">
-                <input type="checkbox" data-share-toggle="${escapeHTML(game.code)}" ${bucket.settings.excluded.includes(game.code) ? "" : "checked"}>
-                <span>${escapeHTML(game.title)} <small>${escapeHTML(game.dateShort || "")}</small></span>
-              </label>`).join("")}
-          </div>
-          <p class="fineprint">Unticking a game removes it from this team page only. Its single-match link keeps working.</p>` : ""}
-        ${bucket.excluded.length ? `<p class="team-settings-note">Excluded from this team: ${bucket.excluded.map((game) => escapeHTML(game.title)).join(", ")}. Restore with the checkbox above.</p>` : ""}
-      </div>
-    </details>
-
-    <details class="team-roster">
-      <summary>Roster <span>approved members only</span></summary>
-      <p>Roster details are visible to approved team members. Ask the team organiser for access.</p>
-      ${(() => {
-        const members = Object.values(PLAYERS).filter((p) => (p.teamIds || []).includes(teamInfo.id));
-        if (!members.length) return "";
-        return `<ul class="team-player-links">${members.map((p) => `<li><a class="team-link" href="player/${encodeURIComponent(p.id)}/">${escapeHTML(p.name)}${p.number ? ` #${escapeHTML(p.number)}` : ""}</a></li>`).join("")}</ul>`;
-      })()}
-    </details>
-
     <div class="page-foot">
       <span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span>
-      <span>Team link · reshares stay on this team</span>
+      <span>Team link · access is checked for this account</span>
     </div>`;
 
   host.innerHTML = html;
+  syncMeta();
 }
 
 function onTeamBodyChange(event) {
+  /* Recheck the target team and the current Owner/Manager role on every
+     change. A tampered checkbox or a switched account is refused. */
+  const access = teamAccessState(teamInfo.id);
+  if (!access.allowed || !access.canManage) {
+    renderTeamPage();
+    return;
+  }
+  const settings = teamSettingsFor(teamInfo.id);
+  if (!settings) { renderTeamPage(); return; }
+
   const toggle = event.target.closest("[data-share-toggle]");
   if (toggle) {
-    const settings = teamSettingsFor(teamInfo.id);
     const code = toggle.dataset.shareToggle;
-    if (toggle.checked) settings.excluded = settings.excluded.filter((item) => item !== code);
-    else if (!settings.excluded.includes(code)) settings.excluded.push(code);
+    if (!publicationViewFor(teamInfo.id)[code]) { renderTeamPage(); return; }
+    if (toggle.checked) settings.hidden = settings.hidden.filter((item) => item !== code);
+    else if (!settings.hidden.includes(code)) settings.hidden.push(code);
     savePersonal();
-    showToast(toggle.checked ? "Shown on this team page" : "Removed from this team page");
+    showToast(toggle.checked ? "Shown again in this account’s mock view" : "Hidden in this account’s mock view");
     renderTeamPage();
     return;
   }
   if (event.target.id === "teamAutoShare") {
-    const settings = teamSettingsFor(teamInfo.id);
     settings.autoShare = event.target.checked;
     savePersonal();
     renderTeamPage();
-    showToast(settings.autoShare ? "Auto-share is on for future recordings" : "Auto-share is off");
+    showToast(settings.autoShare ? "Mock preference on for this account" : "Auto-share preference off");
   }
 }
 
-/* ── Player page (/player/<playerID>/) ───────────────────── */
-
-function playerGameEntries(playerId) {
-  const highlightGroups = (PLAYERS[playerId] && PLAYERS[playerId].highlights) || {};
-  return Object.values(MATCHES)
-    .filter((game) => game.state !== "expired" && game.state !== "revoked")
-    .filter((game) => highlightGroups[game.code] || (game.roster || []).some((entry) => entry.playerId === playerId))
-    .sort((a, b) => String(a.sortTime || "").localeCompare(String(b.sortTime || "")));
-}
-
-function playerClipButton(clip, game) {
-  return `
-    <button class="pt-clip" type="button" data-action="play-player-clip" data-clip-id="${escapeHTML(clip.id)}" data-game-id="${escapeHTML(game.code)}">
-      <span class="pt-clip-play"><svg class="ico"><use href="#i-play"></use></svg></span>
-      <span class="pt-clip-copy"><strong>${escapeHTML(clip.title)}</strong><span>${escapeHTML(clip.minute || "")}${clip.minute ? " · " : ""}${escapeHTML(clip.kind || "")}${clip.duration ? ` · ${escapeHTML(clip.duration)}` : ""}</span></span>
-    </button>`;
-}
-
-function renderPlayerPage() {
-  if (!playerProfile) return;
-  const profile = playerProfile;
-  const accent = validAccent(profile.accent);
-  const accountForAccess = currentAccount();
-  const fullPlayerAccess = Boolean(accountForAccess && isGuardianOf(profile.id, accountForAccess.contact));
-  const avatar = $("#playerAvatar");
-  if (avatar) {
-    avatar.textContent = initials(profile.name);
-    avatar.style.color = accent;
-    avatar.style.background = hexToRgba(accent, 0.16);
-    avatar.style.borderColor = hexToRgba(accent, 0.3);
-  }
-  const nameNode = $("#playerName");
-  if (nameNode) nameNode.textContent = profile.name;
-  const meta = $("#playerMeta");
-  if (meta) {
-    const teamLinks = (profile.teamIds || []).map((id) => TEAMS[id]
-      ? `<a class="team-link" href="team/${encodeURIComponent(id)}/">${escapeHTML(TEAMS[id].name)}</a>`
-      : escapeHTML(id)).filter(Boolean);
-    meta.innerHTML = [
-      `#${escapeHTML(profile.number)}`,
-      escapeHTML(profile.position),
-      ...teamLinks
-    ].filter(Boolean).join(" · ");
-  }
-  document.title = `${profile.name} · Player · XbotGo UniLink`;
-
-  const host = $("#playerBody");
-  if (!host) return;
-  const account = currentAccount();
-  const authorized = Boolean(account && hasPlayerAccess(profile.id, account.contact));
-
-  if (!authorized) {
-    host.innerHTML = account ? `
-      <div class="player-locked">
-        <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
-        <div class="overline">Private player profile</div>
-        <h3>This account doesn’t have access to ${escapeHTML(profile.name)}’s highlights</h3>
-        <p>You’re signed in as <strong>${escapeHTML(account.masked)}</strong>. Highlights are shared with this player’s guardians and approved accounts.</p>
-        <button class="btn-primary" type="button" data-action="switch-account">Use another account</button>
-        <p class="fineprint">If you’re a guardian, sign in with the contact that checked in or was approved for ${escapeHTML(profile.name)}.</p>
-      </div>` : `
-      <div class="player-locked">
-        <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
-        <div class="overline">Private player profile</div>
-        <h3>Sign in to see ${escapeHTML(profile.name)}’s highlights</h3>
-        <p>Highlights are shared with this player’s guardians and approved accounts. The player link only points at the profile — it doesn’t grant access.</p>
-        <button class="btn-primary" type="button" data-action="signin">Sign in</button>
-        <p class="fineprint">No access yet? Ask the player’s guardian to share this player link.</p>
-      </div>`;
-    return;
-  }
-
-  /* A guardian sees the full approved profile. An account that only claimed a
-     match sees the free preview clip unless the rest was unlocked there. */
-  const visibleClipsFor = (game) => {
-    const groups = highlightsFor(game.code, profile.id);
-    if (!groups || !groups.clips) return [];
-    if (fullPlayerAccess) return groups.clips;
-    const ent = entitlementFor(game.code, profile.id);
-    const order = ent && ent.orderId ? personal.orders[ent.orderId] : null;
-    const unlocked = ent && ent.confirmed && order && order.status === "ready";
-    return unlocked ? groups.clips : groups.clips.slice(0, 1);
-  };
-
-  const entries = playerGameEntries(profile.id);
-  const withHighlights = entries.filter((game) => highlightsFor(game.code, profile.id));
-  const spotlightGame = withHighlights.slice().reverse()[0] || null;
-  const spotlightHighlights = spotlightGame ? highlightsFor(spotlightGame.code, profile.id) : null;
-  const spotlightClips = spotlightGame ? visibleClipsFor(spotlightGame) : [];
-  const spotlightClip = spotlightClips[0] || null;
-
-  let html = "";
-  if (spotlightClip) {
-    html += `
-      <section class="player-spotlight">
-        <div class="overline">Spotlight</div>
-        <h3>${escapeHTML(profile.name)} · ${escapeHTML(spotlightGame.title)}</h3>
-        <button class="feature-video" type="button" data-action="play-player-clip" data-clip-id="${escapeHTML(spotlightClip.id)}" data-game-id="${escapeHTML(spotlightGame.code)}">
-          <img src="${escapeHTML(spotlightClip.thumb || "assets/live-cover.jpg")}" alt="">
-          <span class="feature-shade"></span>
-          <span class="feature-play"><svg class="ico"><use href="#i-play"></use></svg></span>
-          <span class="feature-copy">
-            <span>${escapeHTML(spotlightGame.dateLabel || spotlightGame.dateShort || "")} · ${escapeHTML(spotlightClip.duration || "")}</span>
-            <strong>${escapeHTML(spotlightClip.title)}</strong>
-          </span>
-        </button>
-        ${spotlightHighlights.stats ? `<div class="player-stats">${spotlightHighlights.stats.map((stat) => `<span><strong>${escapeHTML(stat.value)}</strong>${escapeHTML(stat.label)}</span>`).join("")}</div>` : ""}
-        <p class="player-note">${escapeHTML(spotlightHighlights.note || "")}</p>
-      </section>`;
-  } else {
-    html += `<div class="team-empty"><span class="unavailable-icon"><svg class="ico"><use href="#i-spark"></use></svg></span><h3>No highlights yet</h3><p>${escapeHTML(profile.name)} doesn’t have any processed highlights yet. Check back after the next match.</p></div>`;
-  }
-
-  html += `<div class="section-head"><h3>Match timeline</h3><span class="section-side">${entries.length} game${entries.length === 1 ? "" : "s"}</span></div>`;
-  if (!entries.length) {
-    html += `<p class="player-note">No matches recorded for this player yet.</p>`;
-  } else {
-    html += `<div class="player-timeline">${entries.slice().reverse().map((game) => {
-      const groups = highlightsFor(game.code, profile.id);
-      const allClips = groups ? groups.clips : [];
-      const clips = visibleClipsFor(game);
-      const when = escapeHTML(game.dateLabel || game.dateShort || "");
-      if (game.state === "cancelled") {
-        return `
-          <article class="pt-item is-cancelled">
-            <div class="pt-head"><span class="pt-date">${when}</span><div class="pt-title"><strong>${escapeHTML(game.title)}</strong><span>Cancelled · check-in closed</span></div><span class="pt-pill">Cancelled</span></div>
-          </article>`;
-      }
-      if (game.state === "scheduled") {
-        return `
-          <article class="pt-item is-upcoming">
-            <div class="pt-head"><span class="pt-date">${when}</span><div class="pt-title"><strong>${escapeHTML(game.title)}</strong><span>Upcoming · ${escapeHTML(game.venue || "")}</span></div><span class="pt-pill">Upcoming</span></div>
-            <a class="pt-link" href="game/${encodeURIComponent(game.code)}/">Open match →</a>
-          </article>`;
-      }
-      if (game.state === "live") {
-        return `
-          <article class="pt-item is-live">
-            <div class="pt-head"><span class="pt-date">${when}</span><div class="pt-title"><strong>${escapeHTML(game.title)}</strong><span>Live · ${escapeHTML(String(game.liveMinute))}′ · ${escapeHTML(String(game.homeScore))}–${escapeHTML(String(game.awayScore))}</span></div><span class="pt-pill">Live</span></div>
-            <a class="pt-link" href="game/${encodeURIComponent(game.code)}/">Watch this match →</a>
-          </article>`;
-      }
-      if (!clips.length) {
-        return `
-          <article class="pt-item">
-            <div class="pt-head"><span class="pt-date">${when}</span><div class="pt-title"><strong>${escapeHTML(game.title)}</strong><span>Final · ${escapeHTML(String(game.homeScore))}–${escapeHTML(String(game.awayScore))}</span></div></div>
-            <p class="pt-muted">No personal highlights for this match yet.</p>
-          </article>`;
-      }
-      const lockedCount = allClips.length - clips.length;
-      return `
-        <article class="pt-item">
-          <div class="pt-head"><span class="pt-date">${when}</span><div class="pt-title"><strong>${escapeHTML(game.title)}</strong><span>Final · ${escapeHTML(String(game.homeScore))}–${escapeHTML(String(game.awayScore))}</span></div><span class="pt-pill">${allClips.length} clip${allClips.length === 1 ? "" : "s"}</span></div>
-          <div class="pt-clips">${clips.map((clip) => playerClipButton(clip, game)).join("")}</div>
-          ${lockedCount > 0 ? `<p class="pt-muted">Free preview clip. ${lockedCount} more clip${lockedCount === 1 ? "" : "s"} can be unlocked in this match.</p>` : ""}
-          <a class="pt-link" href="game/${encodeURIComponent(game.code)}/">Open match page →</a>
-        </article>`;
-    }).join("")}</div>`;
-  }
-
-  html += `
-    <div class="player-share-row">
-      <button class="btn-ghost" type="button" data-copy><svg class="ico"><use href="#i-share"></use></svg> Share player link</button>
-      <button class="text-btn" type="button" data-action="switch-account">Switch account</button>
-    </div>
-    <p class="fineprint">Sharing this player link never passes your access to the next person. They see only what their own account is allowed to see.</p>
-    <div class="page-foot"><span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span><span>Player · personal highlights</span></div>`;
-
-  host.innerHTML = html;
-}
-
-function onPlayerClick(event) {
+function onTeamBodyClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
-  if (target.dataset.action === "signin") { openAccountDialog(); return; }
-  if (target.dataset.action === "switch-account") { switchAccount(); return; }
-  if (target.dataset.action === "play-player-clip") {
-    const clipId = target.dataset.clipId;
-    handlePlayPersonalClip(clipId);
-    return;
-  }
+  if (target.dataset.action === "signin") openAccountDialog();
+  if (target.dataset.action === "switch-account") switchAccount();
+}
+
+/* ── Player page (/player/<playerID>/) — retired ─────────── */
+
+function renderPlayerPage() {
+  const host = $("#playerBody");
+  if (!host) return;
+  const hero = $(".view-player .player-hero");
+  if (hero) hero.hidden = true;
+  host.innerHTML = `
+    <div class="player-locked">
+      <span class="gate-lock"><svg class="ico"><use href="#i-lock"></use></svg></span>
+      <div class="overline">Player portfolio</div>
+      <h3>Player profiles aren’t available on UniLink</h3>
+      <p>For privacy, this historical Player link no longer shows a name, timeline, Spotlight, clips or a purchase option. A claim or guardian relationship doesn’t open a whole profile here.</p>
+      <p>Open the XbotGo app and sign in to view only the player content you’re allowed to manage.</p>
+      <p class="fineprint">The link still locates the object, but it never grants access or reveals whether a player exists.</p>
+    </div>
+    <div class="page-foot"><span class="page-foot-brand"><svg class="ico"><use href="#i-link"></use></svg> XbotGo UniLink</span><span>Player portfolio · in the app</span></div>`;
+  document.title = "Player · XbotGo UniLink";
+  syncMeta();
+}
+
+function onPlayerClick() {
+  /* Historical Player pages have no interactive player actions. */
 }
 
 /* ── Events & wiring ─────────────────────────────────────── */
@@ -3109,7 +3587,7 @@ function wireEvents() {
   $("#rosterList")?.addEventListener("click", (event) => {
     const row = event.target.closest(".player-row");
     if (!row) return;
-    selectRosterPlayer(row.dataset.playerId);
+    selectRosterPlayer(row.dataset.entryId);
   });
 
   $("#addPlayerBtn")?.addEventListener("click", openNewPlayerForm);
@@ -3126,7 +3604,7 @@ function wireEvents() {
 
   $("#receiptChangeContact")?.addEventListener("click", () => {
     const card = $("#checkinReceipt");
-    if (card?.dataset.playerId) startContactUpdate(card.dataset.playerId);
+    if (card?.dataset.receiptId) startContactUpdate(card.dataset.receiptId);
   });
   $("#receiptAddAnother")?.addEventListener("click", openNewPlayerForm);
 
@@ -3146,6 +3624,8 @@ function wireEvents() {
   $("#recapSwitchAccount")?.addEventListener("click", switchAccount);
   $("#noAccessSignOut")?.addEventListener("click", signOutAccount);
   $("#noAccessSwitch")?.addEventListener("click", switchAccount);
+  $("#myGameOnlySignOut")?.addEventListener("click", signOutAccount);
+  $("#myGameOnlySwitch")?.addEventListener("click", switchAccount);
 
   $("#accountChip")?.addEventListener("click", openAccountDialog);
   $("#accountDialogClose")?.addEventListener("click", closeAccountDialog);
@@ -3158,6 +3638,10 @@ function wireEvents() {
   $("#liveStateBtn")?.addEventListener("click", handleLiveStateButton);
   $("#personalSection")?.addEventListener("click", onPersonalClick);
   $("#personalSection")?.addEventListener("submit", (event) => {
+    if (event.target && event.target.id === "claimRequestForm") handleRequestSubmit(event);
+  });
+  $("#personalOnlySection")?.addEventListener("click", onPersonalClick);
+  $("#personalOnlySection")?.addEventListener("submit", (event) => {
     if (event.target && event.target.id === "claimRequestForm") handleRequestSubmit(event);
   });
 
@@ -3176,6 +3660,7 @@ function wireEvents() {
   });
   $("#playerBody")?.addEventListener("click", onPlayerClick);
   $("#teamBody")?.addEventListener("change", onTeamBodyChange);
+  $("#teamBody")?.addEventListener("click", onTeamBodyClick);
   $("#unavailableRetry")?.addEventListener("click", () => window.location.reload());
 
   document.addEventListener("click", (event) => {
@@ -3198,8 +3683,16 @@ function wireEvents() {
     const reloadButton = event.target.closest('[data-action="reload-page"]');
     if (reloadButton) window.location.reload();
 
-    const eventClip = event.target.closest(".event-row[data-clip-id]");
-    if (eventClip) handlePlayPersonalClip(eventClip.dataset.clipId);
+  });
+
+  /* A recap download is checked again against this account, this game and
+     the explicit download permission. It is not implied by a personal unlock. */
+  $("#saveRecapBtn")?.addEventListener("click", (event) => {
+    const account = currentAccount();
+    if (!account || !match || !match.downloadAllowed || !hasRecapAccess(match, account)) {
+      event.preventDefault();
+      showToast("This download isn’t available to this account");
+    }
   });
 
   $("#livePlayToggle")?.addEventListener("click", toggleLivePlayback);
@@ -3237,18 +3730,34 @@ function wireEvents() {
     }
   });
 
-  /* Returning to the tab re-reads shared state. If the match has started or
-     finished we follow it, except that a result already on screen never
-     rolls back to live. */
+  /* Returning to the tab re-reads shared state, including another tab's sign
+     out or a session that expired while hidden. */
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
-    if (view !== "game" || !match) return;
-    if (!params.get("stage") && currentStage !== "postgame") {
-      const nextStage = defaultStageFor(match);
-      if (nextStage !== currentStage) setStage(nextStage);
+    loadPersonal();
+    enforceSessionExpiry();
+    afterAccountChange();
+    scheduleSessionExpiry();
+    if (view === "game" && match) {
+      if (!params.get("stage") && currentStage !== "postgame") {
+        const nextStage = defaultStageFor(match);
+        if (nextStage !== currentStage) setStage(nextStage);
+      }
+      renderLiveState();
+      syncLiveState();
     }
-    renderLiveState();
-    if (isSignedIn()) { applyRecapAuth(); }
+  });
+
+  /* Multi-tab sign-out / switch: the other tab's write is a session boundary
+     here too, so clear the previous account's open media and secret views. */
+  window.addEventListener("storage", (event) => {
+    if (event.key !== PERSONAL_KEY) return;
+    const before = currentAccount() ? currentAccount().accountId : "guest";
+    loadPersonal();
+    const after = currentAccount() ? currentAccount().accountId : "guest";
+    if (before !== after) showToast("Account changed in another tab — this view was reset");
+    afterAccountChange();
+    scheduleSessionExpiry();
   });
 }
 
@@ -3267,12 +3776,7 @@ function onAccountDialogClick(event) {
   if (!actionNode) return;
   const action = actionNode.dataset.accountAction;
   if (action === "switch") {
-    personal.session = null;
-    savePersonal();
-    accountOtp = null;
-    renderAccountDialog();
-    afterAccountChange();
-    showToast("Signed out — sign in with another account");
+    switchAccount();
   } else if (action === "signout") {
     closeAccountDialog();
     signOutAccount();
@@ -3392,13 +3896,7 @@ function handleAccountOtpSubmit(event) {
       input?.select?.();
       return;
     }
-    personal.session = {
-      contact: accountOtp.contact,
-      channel: accountOtp.channel,
-      masked: accountOtp.masked,
-      verifiedAt: new Date().toISOString(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000
-    };
+    personal.session = createMockSession(accountOtp.contact, accountOtp.channel, accountOtp.masked);
     savePersonal();
     accountOtp = null;
     closeAccountDialog();
@@ -3418,38 +3916,104 @@ function handleAccountOtpSubmit(event) {
   renderAccountDialog();
 }
 
+function accountViewKey() {
+  const account = currentAccount();
+  return account ? account.accountId : "guest";
+}
+
+function resetAccountScopedView() {
+  closeClip();
+  personalUI = { selectedEntryId: null, requestOpen: false, requestClaimId: null, browsing: false };
+  accountOtp = null;
+  pendingOtp = null;
+  otpSendLockUntil = 0;
+  streamRetry = {};
+  resetOtpGate();
+  clearPrivateCheckinView();
+}
+
+function enforceSessionExpiry() {
+  const session = personal.session;
+  if (!session) return false;
+  if (session.expiresAt && Date.now() > session.expiresAt) {
+    personal.session = null;
+    savePersonal();
+    return true;
+  }
+  return false;
+}
+
+function scheduleSessionExpiry() {
+  window.clearTimeout(sessionExpiryTimer);
+  const session = personal.session;
+  if (!session || !session.expiresAt) return;
+  const delay = session.expiresAt - Date.now();
+  if (delay <= 0) {
+    if (enforceSessionExpiry()) afterAccountChange();
+    return;
+  }
+  sessionExpiryTimer = window.setTimeout(() => {
+    if (!personal.session) return;
+    if (!enforceSessionExpiry()) { scheduleSessionExpiry(); return; }
+    afterAccountChange();
+    showToast("Session expired — sign in again");
+  }, Math.min(delay, 2147483647));
+}
+
 function afterAccountChange() {
+  const key = accountViewKey();
+  if (key !== lastRenderedAccountId) {
+    /* A new login, sign-out, expiry, switch or another tab's session change:
+       bump the epoch so deferred clip callbacks from the old account abort. */
+    sessionEpoch += 1;
+    resetAccountScopedView();
+    lastRenderedAccountId = key;
+  }
   renderRecipientHead();
   if (view === "game" && match && !linkUnavailable) {
     applyRecapAuth();
-    renderPersonalSection();
+    renderLiveState();
+    syncLiveState();
+    applyCheckinStageState();
+    renderOtpStep(false);
   } else if (view === "team") {
     renderTeamPage();
   } else if (view === "player") {
     renderPlayerPage();
   }
+  syncMeta();
   if ($("#accountDialog")?.open) renderAccountDialog();
-  renderOtpStep(false);
+  if (view === "game" && match && !linkUnavailable && params.get("clip")) openClipFromQuery();
 }
 
 
-/* This browser's check-in receipt belongs to the previous account once the
-   account changes; hide it so the next family never sees it. */
+/* The on-screen check-in receipt belongs to the previous account once the
+   session changes. Stored receipts stay for the entry count; only this view's
+   pointer and form selection are cleared. */
 function clearPrivateCheckinView() {
   if (typeof state === "undefined" || !state || !storageKey) return;
-  if (state.lastReceipt) {
-    state.lastReceipt = null;
+  if (state.lastReceiptId) {
+    state.lastReceiptId = null;
     saveState();
-    renderReceipt();
+  }
+  formMode = "new";
+  formEntryId = null;
+  formReceiptId = null;
+  checkinSheetOpen = false;
+  const form = $("#newPlayerForm");
+  if (form) { form.hidden = true; form.reset(); }
+  clearCheckinErrors();
+  renderReceipt();
+  if (view === "game" && match) {
+    syncCheckinForm();
+    applyCheckinStageState();
   }
 }
 
 function switchAccount() {
   personal.session = null;
   savePersonal();
-  clearPrivateCheckinView();
   accountOtp = null;
-  resetOtpGate();
   afterAccountChange();
   openAccountDialog();
   showToast("Signed out — sign in with another account");
@@ -3458,10 +4022,7 @@ function switchAccount() {
 function signOutAccount() {
   personal.session = null;
   savePersonal();
-  clearPrivateCheckinView();
   accountOtp = null;
-  resetOtpGate();
-  closeClip();
   afterAccountChange();
   showToast("Signed out");
 }
@@ -3480,38 +4041,64 @@ function renderRecipientHead() {
 function renderDemoAccounts() {
   const node = $("#demoAccounts");
   if (!node) return;
-  node.innerHTML = "Demo accounts: " + DEMO_ACCOUNTS.map((item) => `<button class="text-btn inline-link" type="button" data-demo-account="${escapeHTML(item.contact)}">${escapeHTML(item.contact)}</button><span> (${escapeHTML(item.label)})</span>`).join(" · ");
+  const primary = DEMO_ACCOUNTS.filter((item) => item.primary);
+  const list = primary.length ? primary : DEMO_ACCOUNTS.slice(0, 3);
+  node.innerHTML = "Mock fixture accounts: " + list.map((item) => `<button class="text-btn inline-link" type="button" data-demo-account="${escapeHTML(item.contact)}">${escapeHTML(item.contact)}</button><span> (${escapeHTML(item.label)})</span>`).join(" · ") + `<span> · More in the account menu.</span>`;
 }
 
 function syncMeta() {
   const description = $('meta[name="description"]');
   const ogTitle = $('meta[property="og:title"]');
   const ogDescription = $('meta[property="og:description"]');
+  const ogImage = $('meta[property="og:image"]');
+  const set = (node, value) => { if (node) node.setAttribute("content", value); };
+  const genericLogo = new URL("assets/xbotgo-logo.png", document.baseURI).href;
+
   if (view === "game" && match) {
-    if (description) description.setAttribute("content", `${match.title} · ${match.dateShort} · XbotGo UniLink — check in, live and match recap.`);
-    if (ogTitle) ogTitle.setAttribute("content", `${match.title} · XbotGo UniLink`);
-    if (ogDescription) ogDescription.setAttribute("content", "One link for check-in, live and match recap.");
+    set(description, `${match.title} · ${match.dateShort} · XbotGo UniLink — check in, live and match recap.`);
+    set(ogTitle, `${match.title} · XbotGo UniLink`);
+    set(ogDescription, "One link for check-in, live and match recap.");
+    set(ogImage, genericLogo);
     if (routeKind !== "home") document.title = `${match.title} · XbotGo UniLink`;
   } else if (view === "team" && teamInfo) {
-    if (description) description.setAttribute("content", `${teamInfo.name} team page on XbotGo UniLink — live, upcoming matches and cloud-shared games.`);
-    if (ogTitle) ogTitle.setAttribute("content", `${teamInfo.name} · Team · XbotGo UniLink`);
-    if (ogDescription) ogDescription.setAttribute("content", "Team schedule, live stream and shared match recordings.");
+    const access = teamAccessState(teamInfo.id);
+    if (!access.allowed) {
+      /* No team name, venue, short code or private media in a denied page's
+         title, share summary or thumbnail. */
+      set(description, "This team is private. Sign in with the invited account.");
+      set(ogTitle, "Team · XbotGo UniLink");
+      set(ogDescription, "This team is private. Sign in with the invited account.");
+      set(ogImage, genericLogo);
+      document.title = "Team · XbotGo UniLink";
+      return;
+    }
+    set(description, `${teamInfo.name} #${teamInfo.shortCode || ""} team page on XbotGo UniLink — shared schedule and recordings.`);
+    set(ogTitle, `${teamInfo.name} #${teamInfo.shortCode || ""} · Team · XbotGo UniLink`);
+    set(ogDescription, "Published schedule and shared match recordings for an authorized team account.");
+    set(ogImage, genericLogo);
+    document.title = `${teamInfo.name} #${teamInfo.shortCode || ""} · Team · XbotGo UniLink`;
   } else if (view === "player" && playerProfile) {
-    if (description) description.setAttribute("content", "Private player profile on XbotGo UniLink. Access is checked per account.");
-    if (ogTitle) ogTitle.setAttribute("content", "Player profile · XbotGo UniLink");
-    if (ogDescription) ogDescription.setAttribute("content", "Personal highlights and match timeline.");
+    set(description, "Historical Player links don’t show a profile on UniLink. Use the XbotGo app for authorized player content.");
+    set(ogTitle, "Player · XbotGo UniLink");
+    set(ogDescription, "Use the XbotGo app for authorized player content.");
+    set(ogImage, genericLogo);
+    document.title = "Player · XbotGo UniLink";
   }
 }
 
 /* ── Check-in sheet open / close ─────────────────────────── */
 
 function openCheckinSheet() {
+  if (!checkinPolicyFor(match).open) {
+    showToast("Check-in isn’t open for this match");
+    return;
+  }
   checkinSheetOpen = true;
   applyCheckinStageState();
   syncCheckinForm();
   const sheet = $("#checkinSheet");
   if (sheet) sheet.scrollIntoView({ behavior: "smooth", block: "start" });
-  if (match.roster.length === 0) {
+  if (match.roster.length === 0 && checkinPolicyFor(match).allowNewPlayer) {
     window.setTimeout(() => {
       if (formMode === "new") openNewPlayerForm();
     }, 120);
@@ -3577,16 +4164,29 @@ function initUnavailable() {
 function openClipFromQuery() {
   const clipId = params.get("clip");
   if (!clipId || view !== "game" || !match) return;
-  const found = locateClip(clipId);
-  if (!found || found.gameId !== match.code) return;
-  const account = currentAccount();
-  if (!account || !hasRecapAccess(match, account.contact)) return;
-  window.setTimeout(() => handlePlayPersonalClip(clipId), 60);
+  const epoch = sessionEpoch;
+  const accountId = currentAccount() ? currentAccount().accountId : null;
+  window.setTimeout(() => {
+    /* A delayed restore must not open a clip after an account change. */
+    if (epoch !== sessionEpoch) return;
+    if ((currentAccount() ? currentAccount().accountId : null) !== accountId) return;
+    const access = clipAccessState(clipId, match.code);
+    if (!access.allowed) {
+      if (accountId) showToast("This clip isn’t available to this account");
+      return;
+    }
+    handlePlayPersonalClip(clipId);
+  }, 60);
 }
 
 function init() {
   prepareMatch();
+  const scoreboard = $(".live-scoreboard");
+  if (scoreboard) liveScoreboardTemplate = scoreboard.innerHTML;
   loadPersonal();
+  enforceSessionExpiry();
+  lastRenderedAccountId = accountViewKey();
+  scheduleSessionExpiry();
 
   body.dataset.view = view;
   body.classList.toggle("is-recipient", !isDemoChrome);
@@ -3632,7 +4232,6 @@ function init() {
     syncLiveState();
   }
 
-  resumeOrders();
   syncMeta();
   openClipFromQuery();
 }

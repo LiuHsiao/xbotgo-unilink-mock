@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniLink 场景索引 · 20261223 改版</title>
+<title>UniLink 场景索引 · 20261226 Team / Player R3</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -29,115 +29,137 @@
 </style>
 <main>
   <h1>UniLink 场景索引</h1>
-  <p class="sub">20261223 改版 · 本地 mock · 所有状态都存在当前浏览器的 localStorage</p>
+  <p class="sub">20261226 Team / Player R3 · 本地 Mock · 所有状态仅存当前浏览器</p>
 
   <div class="note">
-    账号：<code>parent.leo@example.com</code>（Leo 监护人）、<code>parent.family@example.com</code>（Leo + Noah）、
-    <code>visitor@example.com</code>（陌生人）。<br>
-    用页面右上角的 account chip 换号 / 退出。同一浏览器会记住上次的登录与认领状态；
-    想从干净状态开始点下面的按钮。<br>
-    <code>?stage=</code> 只对 <code>/u/…</code> 旧预览生效；下面 <code>/game/…</code> 的正式地址由 seed 状态决定。
+    <strong>Mock fixtures, not production auth.</strong> 账号只是浏览器本地模拟：
+    联系人只用于选中 Account ID，真实登录、身份核验、支付、直播与公开传播都没有接入。<br>
+    团队角色账号：<code>owner.falcons@example.com</code> / <code>manager.falcons@example.com</code> /
+    <code>member.falcons@example.com</code> / <code>viewer.falcons@example.com</code>（Falcons #4821）；
+    <code>owner.falcons7360@example.com</code>（同名 Falcons #7360）。
+    <code>outsider@example.com</code>、<code>invite.expired@example.com</code> 无权；
+    <code>live.viewer@example.com</code> 有受限直播授权。<br>
+    个人认领：<code>parent.leo@example.com</code>（Leo）、<code>parent.family@example.com</code>（Leo + Noah）、
+    <code>parent.ryan@example.com</code>（Ryan）、<code>sam.guardian@example.com</code>（无 Player ID 的 Sam，My Game only）、
+    <code>visitor@example.com</code>（无 claim）。<br>
+    <code>?stage=</code> / <code>?d=</code> 都不是权限；历史 <code>/player/</code> 已改为通用关闭页。
   </div>
   <button onclick="for (const k of Object.keys(localStorage)) if (k.indexOf('xbotgo-unilink-mock') === 0) localStorage.removeItem(k); location.reload();">
     清掉本浏览器的模拟状态并刷新
   </button>
 
-  <h2>赛后 · 认领 / 试看 / 解锁</h2>
-  <a class="card" href="/game/edb8da05/">
+  <h2>赛后 · 认领 / 首段试看（没有购买按钮）</h2>
+  <a class="card" href="game/edb8da05/">
     <span class="id">/game/edb8da05/</span>
-    <span class="t">Falcons vs Lions · 完整赛后</span>
-    <span class="d">Recap gate → 登录 → Find My Highlights → 固定一段免费试看 → 确认 Leo → $4.99 余片 → 订单 verifying→paid→generating→ready。用 parent.leo@example.com。</span>
-    <span class="chips"><span class="chip">final</span><span class="chip">media ready</span><span class="chip">personal claims</span></span>
+    <span class="t">Falcons vs Lions · 完整赛后（免费回放）</span>
+    <span class="d">登录 → Find My Highlights。用 parent.leo@example.com 直接进入已验证 claim 的固定首段试看；
+      用 parent.family@example.com 两位已核验候选需选择；visitor@example.com 必须发起待核验申请，
+      页面没有 Approve / Decline。确认首段免费，余片没有购买入口；撤回后重试使用原单，新申请有新 ID。</span>
+    <span class="chips"><span class="chip">free replay</span><span class="chip">claim states</span><span class="chip">no buy</span></span>
   </a>
-  <a class="card" href="/game/b4e7a2c9/">
+  <a class="card" href="game/b4e7a2c9/">
     <span class="id">/game/b4e7a2c9/</span>
     <span class="t">Falcons vs Eagles · 单段免费</span>
-    <span class="d">只有一段个人片段时：确认后没有购买按钮，只显示免费那一段（N06 的边界）。</span>
-    <span class="chips"><span class="chip">final</span><span class="chip">single clip</span></span>
+    <span class="d">用 parent.ryan@example.com：Ryan 只有一段，确认后没有购买区。用 parent.leo@example.com 仍可看 Leo 自己的首段。</span>
+    <span class="chips"><span class="chip">one clip</span></span>
   </a>
-  <a class="card" href="/game/7f3a9c21/">
+  <a class="card" href="game/7f3a9c21/">
     <span class="id">/game/7f3a9c21/</span>
-    <span class="t">Falcons vs Lions — Cup · Members only</span>
-    <span class="d">用 visitor@example.com 登录 → 没有整场回顾（只有 no-access）；用 parent.leo 才可看。验证「账号 ≠ 内容授权」。</span>
-    <span class="chips"><span class="chip">restricted</span></span>
+    <span class="t">Falcons vs Lions — Cup · 受限回放 + My Game only</span>
+    <span class="d">visitor / outsider → no-access；owner.falcons / manager.falcons / member.falcons → 有该场 recap grant；
+      sam.guardian@example.com → 没有整场回放，只出现 Sam（无 Player ID）的 My Game 卡片，不渲染完整名单或回放。</span>
+    <span class="chips"><span class="chip">restricted</span><span class="chip">My Game only</span></span>
+  </a>
+  <a class="card" href="game/edb8da05/?clip=edb8-leo-2">
+    <span class="id">/game/edb8da05/?clip=edb8-leo-2</span>
+    <span class="t">私人余片直链 · 整场获准仍要单独验权</span>
+    <span class="d">即使已登录、有整场回放，未确认首段或未解锁时这个链接不能打开余片。首段 edb8-leo-1 可在已核验 claim 下打开。</span>
   </a>
 
-  <h2>赛中 / 流状态</h2>
-  <a class="card" href="/game/fa2e195f/">
+  <h2>赛中 / 流状态（公开直播继续关闭）</h2>
+  <a class="card" href="game/fa2e195f/">
     <span class="id">/game/fa2e195f/</span>
-    <span class="t">Riverside vs Northside · Live</span>
-    <span class="d">真正在直播：播放器 + 比分 + 事件（按需展开），不是循环样片。</span>
-    <span class="chips"><span class="chip">live</span></span>
+    <span class="t">Riverside vs Northside · 受限直播</span>
+    <span class="d">guest → 无海报/无比分/无播放源；登录 live.viewer@example.com 才可播放。?stage=live 不会绕过。</span>
+    <span class="chips"><span class="chip">live grant only</span></span>
   </a>
-  <a class="card" href="/game/c72e9b41/">
+  <a class="card" href="game/c72e9b41/">
     <span class="id">/game/c72e9b41/</span>
     <span class="t">Lions vs Falcons · 断流</span>
-    <span class="d">Signal lost → Try again → 恢复 live；不是把旧片当直播。</span>
-    <span class="chips"><span class="chip">stream down</span></span>
+    <span class="d">guest → restricted；live.viewer@example.com 登录 → Signal lost → Try again → 重新验权后 live。
+      live.revoked@example.com 的授权已撤销 → 不能播放/重试。</span>
+    <span class="chips"><span class="chip">stream down</span><span class="chip">retry rechecks</span></span>
   </a>
 
-  <h2>赛前 / 签到</h2>
-  <a class="card" href="/game/a41f2c7b/">
+  <h2>赛前 / 签到（只对已发布名单开放政策）</h2>
+  <a class="card" href="game/a41f2c7b/">
     <span class="id">/game/a41f2c7b/</span>
     <span class="t">Falcons vs Herons · Scheduled + 改期</span>
-    <span class="d">首屏只有对阵/时间/地点 + 可选 Check in；点开才看到 12 人 0/12 的名单；还有 Rescheduled 条。签到流程：选 Leo → 只补一条联系方式 + 同意 → 回执 → 计数 1/12。</span>
-    <span class="chips"><span class="chip">12 人 · 0/12</span><span class="chip">rescheduled</span></span>
+    <span class="d">12 人 0/12。签到只收监护人一个联系方式，新玩家注册关闭。两位家长分别用自己的联系方式可各得回执、人数只加一；
+      重复用同一联系方式复用回执。刷新页面后匿名不会凭点击名单取回上一人联系方式。</span>
+    <span class="chips"><span class="chip">per-entry receipts</span><span class="chip">guardian only</span></span>
   </a>
-  <a class="card" href="/game/5e8a1b70/"><span class="id">/game/5e8a1b70/</span>
+  <a class="card" href="game/5e8a1b70/"><span class="id">/game/5e8a1b70/</span>
     <span class="t">Falcons vs Lions · scheduled</span>
     <span class="d">已发布的赛前页（Team 页 Upcoming 的卡片也指向这里）。</span></a>
-  <a class="card" href="/game/9a7c2e10/"><span class="id">/game/9a7c2e10/</span>
+  <a class="card" href="game/9a7c2e10/"><span class="id">/game/9a7c2e10/</span>
     <span class="t">Lions vs Eagles · scheduled</span></a>
-  <a class="card" href="/game/b45c0de1/">
+  <a class="card" href="game/f70c7360/"><span class="id">/game/f70c7360/</span>
+    <span class="t">同名 Falcons #7360 · scheduled</span></a>
+  <a class="card" href="game/b45c0de1/">
     <span class="id">/game/b45c0de1/</span>
     <span class="t">Hawks vs Storm · Basketball</span>
-    <span class="d">篮球自助登记里的 Position 是 Guard / Forward / Center，不出现足球位置。</span>
-    <span class="chips"><span class="chip">basketball</span></span>
-  </a>
+    <span class="d">篮球名单位置是 Guard / Forward / Center；同样没有新玩家注册入口。</span></a>
 
   <h2>处理中 / 异常状态</h2>
-  <a class="card" href="/game/d0a8f3c2/"><span class="id">/game/d0a8f3c2/</span>
+  <a class="card" href="game/d0a8f3c2/"><span class="id">/game/d0a8f3c2/</span>
     <span class="t">Falcons vs Tigers · Processing 64%</span>
     <span class="d">媒体处理中：没有虚假的播放键；个人分析未就绪时不显示 Find My Highlights。</span></a>
-  <a class="card" href="/game/e6b14d59/"><span class="id">/game/e6b14d59/</span>
+  <a class="card" href="game/e6b14d59/"><span class="id">/game/e6b14d59/</span>
     <span class="t">Falcons vs Bears · No recording</span>
     <span class="d">无录像：没有播放按钮，也没有下载。</span></a>
-  <a class="card" href="/game/c4a9c001/"><span class="id">/game/c4a9c001/</span>
+  <a class="card" href="game/c4a9c001/"><span class="id">/game/c4a9c001/</span>
     <span class="t">Falcons vs Comets · Cancelled</span>
     <span class="d">已取消：停止登记，保留本场可读。</span></a>
-  <a class="card" href="/game/e9a1ed02/"><span class="id">/game/e9a1ed02/</span>
-    <span class="t">Expired link</span></a>
-  <a class="card" href="/game/deadbeef/"><span class="id">/game/deadbeef/</span>
-    <span class="t">Revoked link</span></a>
-  <a class="card" href="/game/7a3f00d1/"><span class="id">/game/7a3f00d1/</span>
+  <a class="card" href="game/e9a1ed02/"><span class="id">/game/e9a1ed02/</span><span class="t">Expired link</span></a>
+  <a class="card" href="game/deadbeef/"><span class="id">/game/deadbeef/</span><span class="t">Revoked link</span></a>
+  <a class="card" href="game/7a3f00d1/"><span class="id">/game/7a3f00d1/</span>
     <span class="t">Timeout + Retry</span>
     <span class="d">超时可重试，不新增报名。</span></a>
-  <a class="card" href="/game/nope0000/"><span class="id">/game/nope0000/</span>
+  <a class="card" href="game/nope0000/"><span class="id">/game/nope0000/</span>
     <span class="t">Unknown link</span>
     <span class="d">未知标识走 unavailable，不回落样例比赛。</span></a>
 
-  <h2>Team / Player 页</h2>
-  <a class="card" href="/team/team-falcons/">
+  <h2>Team / Player（先判权）</h2>
+  <a class="card" href="team/team-falcons/">
     <span class="id">/team/team-falcons/</span>
-    <span class="t">Falcons · Team 页</span>
-    <span class="d">Live now → Upcoming → Shared games；展开 Team sharing settings 可切自动分享（默认关）与单场排除。</span></a>
-  <a class="card" href="/team/team-lions/"><span class="id">/team/team-lions/</span><span class="t">Lions</span></a>
-  <a class="card" href="/team/team-hawks/"><span class="id">/team/team-hawks/</span><span class="t">Hawks · Basketball</span></a>
-  <a class="card" href="/team/nope/"><span class="id">/team/nope/</span><span class="t">未知 Team</span></a>
-  <a class="card" href="/player/player-leo/">
+    <span class="t">Falcons #4821 · Team 页</span>
+    <span class="d">未登录或 outsider → 私密入口，无名字/赛程/名单。viewer.falcons → 只读、无名单、无管理设置；
+      member.falcons → 有正式名单，无设置；owner.falcons / manager.falcons → 按账号+球队保存的本地 Mock 控件。
+      用 owner.lions@example.com 可看 Lion 队“赛程可见、录像已撤回”的独立状态。</span></a>
+  <a class="card" href="team/team-falcons-u14/"><span class="id">/team/team-falcons-u14/</span><span class="t">同名 Falcons #7360</span>
+    <span class="d">用 owner.falcons7360@example.com 登录；与 #4821 是不同 Team ID、不同 Owner。</span></a>
+  <a class="card" href="team/team-lions/"><span class="id">/team/team-lions/</span><span class="t">Lions #4822</span></a>
+  <a class="card" href="team/nope/"><span class="id">/team/nope/</span><span class="t">未知 Team</span></a>
+  <a class="card" href="player/player-leo/">
     <span class="id">/player/player-leo/</span>
-    <span class="t">Leo · Player 页</span>
-    <span class="d">Spotlight + 参赛时间线；点片段弹 dialog → Watch in this match（需整场权限）。先登录 parent.leo@example.com。</span></a>
-  <a class="card" href="/player/player-noah/"><span class="id">/player/player-noah/</span><span class="t">Noah</span></a>
-  <a class="card" href="/player/player-ryan/"><span class="id">/player/player-ryan/</span><span class="t">Ryan</span></a>
+    <span class="t">Leo · 历史 Player 链接</span>
+    <span class="d">已关闭：任何人都是通用提示，无姓名、Spotlight、时间线、片段或购买入口。</span></a>
+  <a class="card" href="player/player-noah/"><span class="id">/player/player-noah/</span><span class="t">Noah · 同一通用关闭页</span></a>
 
   <h2>旧 /u/ 兼容 + demo 预览控制</h2>
-  <a class="card" href="/u/edb8da05/?stage=live">
+  <a class="card" href="u/edb8da05/?stage=live">
     <span class="id">/u/edb8da05/?stage=live</span>
-    <span class="t">旧 /u/ 地址 · stage 预览</span>
-    <span class="d">保留的旧入口：带手机壳的 demo 版式 + 顶部阶段预览条。stage 只是预览控制，不是权限。</span></a>
-  <a class="card" href="/u/fa2e195f/?stage=live"><span class="id">/u/fa2e195f/?stage=live</span><span class="t">旧 /u/ 第二个样例</span></a>
+    <span class="t">旧 /u/ 地址 · stage 只预览布局</span>
+    <span class="d">保留旧入口；stage 不是权限，不能将受限直播/回放变成可见。</span></a>
+  <a class="card" href="u/fa2e195f/?stage=live"><span class="id">/u/fa2e195f/?stage=live</span><span class="t">旧 /u/ 第二个样例 · guest 仍受限</span></a>
 
-  <footer>本地 mock：不跨设备；账号 / 授权 / 支付 / 订单都是 localStorage 状态。真实接口未接。</footer>
+  <h2>接口 / Mock 约定</h2>
+  <a class="card" href="mock-fixtures.html">
+    <span class="id">/mock-fixtures.html</span>
+    <span class="t">Mock fixtures — not product UI</span>
+    <span class="d">只列 §4.2 的 8 种 claim 状态、§4.3 的订单/权益状态与账号/角色/授权夹具；不读取或写入产品 localStorage，也不提供自助审批/付款。</span></a>
+
+  <footer>本地 Mock：不跨设备；账号 / 授权 / 支付 / 订单均为本地夹具。真实接口未接，也没有自动部署 Pages。</footer>
 </main>
 </html>

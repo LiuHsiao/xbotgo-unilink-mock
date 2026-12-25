@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Mock fixtures · XbotGo UniLink</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #07100c; color: #e9f2e9; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 28px 18px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 30px 0 10px; color: #b8f44c; }
+  p { color: #9fb3a8; }
+  code { background: #15221c; border: 1px solid #24362d; border-radius: 4px; padding: 1px 5px; }
+  .warn { border: 1px solid #725628; background: rgba(255, 179, 77, 0.08); color: #ffcf8a; border-radius: 12px; padding: 12px 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+  article { border: 1px solid #21372c; background: #0e1914; border-radius: 12px; padding: 12px 13px; }
+  article h3 { margin: 0 0 3px; font-size: 13px; letter-spacing: 0.2px; }
+  article .id { color: #b8f44c; font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  article p { margin: 5px 0 0; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1d3027; vertical-align: top; }
+  th { color: #9fb3a8; font-weight: 600; }
+  a { color: #b8f44c; }
+  footer { margin-top: 34px; color: #7e9689; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mock fixtures · contract responses</h1>
+  <p><strong>Not product UI.</strong> This page only renders deterministic Mock contract samples. It does not sign in, call a service, write localStorage, approve a request, change a price or deliver a clip.</p>
+  <p class="warn">The product pages keep payment off and have no self-approval / organiser-review controls. These JSON-like samples describe response states only. No real payment channel, identity verification, public broadcast permission or server callback is connected.</p>
+
+  <h2>Claim states · §4.2</h2>
+  <div class="grid" id="claimStates"></div>
+
+  <h2>Order &amp; entitlement states · §4.3</h2>
+  <table>
+    <thead><tr><th>Status</th><th>Label</th><th>Deliverable?</th></tr></thead>
+    <tbody id="orderStates"></tbody>
+  </table>
+
+  <h2>State-transition samples</h2>
+  <div class="grid">
+    <article><div class="id">pending → withdrawn → late approved</div><h3>Late result is ignored</h3><p>The old claim remains withdrawn; access stays false. A later success callback cannot reopen it. A new request uses a new claim ID.</p></article>
+    <article><div class="id">pending → needs_info → retry</div><h3>Retry uses the same claim</h3><p>The claim ID stays; version increments. No 24-hour transfer and no 72-hour auto-close exist in this mock.</p></article>
+    <article><div class="id">approved → revoked (account release)</div><h3>Old approval cannot be reused</h3><p>Affected clips stop playing or downloading; the order record stays. Verification must happen again.</p></article>
+    <article><div class="id">approved → expired → verify again</div><h3>Expired access is not renewed silently</h3><p>The expired grant stays unusable until a fresh verification result. An unapproved request with expired evidence becomes needs_info.</p></article>
+  </div>
+
+  <h2>Accounts &amp; team roles · selectors for local regression</h2>
+  <p>These are Mock identities only. Contacts only select an Account ID; a link, contact match or check-in contact grants nothing.</p>
+  <div id="accounts"></div>
+
+  <details>
+    <summary>Open the seeded team roles, invitations, content grants and publication rows</summary>
+    <pre id="fixturesDump" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#9fb3a8"></pre>
+  </details>
+
+  <footer><a href="./">Back to the framed demo</a> · this page is intentionally unlinked from product navigation.</footer>
+</main>
+<script src="data.js"></script>
+<script>
+(function () {
+  "use strict";
+  const d = window.UNILINK_DATA;
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[c]));
+  document.getElementById("claimStates").innerHTML = d.CONTRACT_FIXTURES.claimStatuses.map((item) =>
+    `<article><div class="id">${esc(item.status)}</div><h3>${esc(item.label)}</h3><p>${esc(item.behaviour)}</p></article>`).join("");
+  document.getElementById("orderStates").innerHTML = d.CONTRACT_FIXTURES.orderStatuses.map((item) =>
+    `<tr><td><code>${esc(item.status)}</code></td><td>${esc(item.label)}</td><td>${item.delivers ? "Yes — only after the service checks access" : "No"}</td></tr>`).join("");
+  document.getElementById("accounts").innerHTML = `<table><thead><tr><th>Mock account</th><th>Account ID</th><th>Fixture label</th></tr></thead><tbody>${d.ACCOUNTS.map((item) =>
+    `<tr><td>${esc(item.contacts[0])}${item.contacts.length > 1 ? `<br><small>alias: ${esc(item.contacts.slice(1).join(", "))}</small>` : ""}</td><td><code>${esc(item.accountId)}</code></td><td>${esc(item.label)}</td></tr>`).join("")}</tbody></table>`;
+  document.getElementById("fixturesDump").textContent = JSON.stringify({
+    teams: Object.values(d.TEAMS).map((team) => ({ id: team.id, name: team.name, shortCode: team.shortCode, status: team.status })),
+    teamRoles: d.TEAM_ROLES,
+    teamInvites: d.TEAM_INVITES,
+    contentGrants: d.CONTENT_GRANTS,
+    playerGrants: d.PLAYER_GRANTS,
+    publications: d.PUBLICATIONS
+  }, null, 2);
+})();
+</script>
+</body>
+</html>
