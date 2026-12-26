@@ -55,8 +55,8 @@ the 1 / 2 / 3 layout shortcuts.
   does not get the official roster. `TEAM_INVITES` includes expired and pending
   records that grant nothing. A revoked Manager record also grants nothing.
 - **Two different teams named Falcons**: `team-falcons` **#4821** (U12) and
-  `team-falcons-u14` **#7360** (U14). They have different IDs, schedules and
-  Owners. `team-lions` is #4822. IDs never derive from a team name.
+  `team-falcons-7360` **#7360** (U14). They have different IDs, schedules and
+  Owners. `team-lions` is #2031. IDs never derive from a team name.
 - **Game sides** are explicit `sides[]` snapshots (`sideId`, home/away flag,
   nullable `teamId`, name, colour, league). Game team labels come from those
   snapshots; an index in `teamIds` is never used to guess home or away.
@@ -85,7 +85,7 @@ Seed accounts worth trying:
 | `member.falcons@example.com` | Member · Falcons #4821 (roster, read-only) |
 | `viewer.falcons@example.com` | Viewer · Falcons #4821 (no roster, no controls) |
 | `owner.falcons7360@example.com` | Owner · Falcons #7360 |
-| `owner.lions@example.com`, `viewer.lions@example.com` | Lions #4822 roles |
+| `owner.lions@example.com`, `viewer.lions@example.com` | Lions #2031 roles |
 | `outsider@example.com` | signed in, no team role |
 | `invite.expired@example.com`, `invite.pending@example.com` | invitation only — not access |
 | `revoked.manager@example.com` | revoked Manager — not access |

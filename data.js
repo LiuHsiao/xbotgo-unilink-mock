@@ -284,9 +284,9 @@
       title: "Falcons vs Northside",
       home: "Falcons",
       away: "Northside",
-      homeTeamId: "team-falcons-u14",
+      homeTeamId: "team-falcons-7360",
       awayTeamId: "team-northside",
-      teamIds: ["team-falcons-u14"],
+      teamIds: ["team-falcons-7360"],
       dateShort: "Sat · 10:00",
       dateLabel: "Sat, Dec 26 · 10:00",
       sortTime: "2026-12-26T10:00",
@@ -729,8 +729,8 @@
       league: "U12 Sunday League",
       venue: "Greenfield Pitch 2"
     },
-    "team-falcons-u14": {
-      id: "team-falcons-u14",
+    "team-falcons-7360": {
+      id: "team-falcons-7360",
       name: "Falcons",
       initials: "FAL",
       accent: "#ffb45a",
@@ -745,13 +745,13 @@
       name: "Lions",
       initials: "LIO",
       accent: "#65aaff",
-      shortCode: "4822",
+      shortCode: "2031",
       status: "active",
       sport: "Soccer",
       league: "U12 Sunday League",
       venue: "Lions Park"
     },
-    "team-riverside": { id: "team-riverside", name: "Riverside", initials: "RIV", accent: "#65aaff", shortCode: "4823", status: "active", sport: "Soccer", league: "U12 Sunday League", venue: "Riverside Sports Park" },
+    "team-riverside": { id: "team-riverside", name: "Riverside", initials: "RIV", accent: "#65aaff", shortCode: "1042", status: "active", sport: "Soccer", league: "U12 Sunday League", venue: "Riverside Sports Park" },
     "team-northside": { id: "team-northside", name: "Northside", initials: "NOR", accent: "#ffb45a", shortCode: "4824", status: "active", sport: "Soccer", league: "U12 Sunday League", venue: "Riverside Sports Park" },
     "team-herons": { id: "team-herons", name: "Herons", initials: "HER", accent: "#c79cff", shortCode: "4825", status: "active", sport: "Soccer", league: "U12 Sunday League", venue: "Greenfield Pitch 2" },
     "team-tigers": { id: "team-tigers", name: "Tigers", initials: "TIG", accent: "#ffb45a", shortCode: "4826", status: "active", sport: "Soccer", league: "U12 Sunday League", venue: "Greenfield Pitch 2" },
@@ -859,8 +859,8 @@
     { accountId: "acct-member-falcons", contacts: ["member.falcons@example.com"], label: "Member · Falcons #4821" },
     { accountId: "acct-viewer-falcons", contacts: ["viewer.falcons@example.com"], label: "Viewer · Falcons #4821", primary: true },
     { accountId: "acct-owner-falcons-u14", contacts: ["owner.falcons7360@example.com"], label: "Owner · Falcons #7360" },
-    { accountId: "acct-owner-lions", contacts: ["owner.lions@example.com"], label: "Owner · Lions #4822" },
-    { accountId: "acct-viewer-lions", contacts: ["viewer.lions@example.com"], label: "Viewer · Lions #4822" },
+    { accountId: "acct-owner-lions", contacts: ["owner.lions@example.com"], label: "Owner · Lions #2031" },
+    { accountId: "acct-viewer-lions", contacts: ["viewer.lions@example.com"], label: "Viewer · Lions #2031" },
     { accountId: "acct-revoked-manager", contacts: ["revoked.manager@example.com"], label: "Revoked Manager · Falcons #4821" },
     { accountId: "acct-expired-invite", contacts: ["invite.expired@example.com"], label: "Expired invitation · Falcons #4821" },
     { accountId: "acct-pending-invite", contacts: ["invite.pending@example.com"], label: "Pending invitation · Falcons #4821" },
@@ -881,7 +881,7 @@
     { membershipId: "tm-fal-member", teamId: "team-falcons", accountId: "acct-member-falcons", role: "member", status: "active", source: "accepted_invite", grantedBy: "acct-owner-falcons", grantedAt: "2026-12-03T10:00:00Z", expiresAt: "2027-12-31T23:59:59Z" },
     { membershipId: "tm-fal-viewer", teamId: "team-falcons", accountId: "acct-viewer-falcons", role: "viewer", status: "active", source: "accepted_invite", grantedBy: "acct-owner-falcons", grantedAt: "2026-12-04T10:00:00Z", expiresAt: "2027-12-31T23:59:59Z" },
     { membershipId: "tm-fal-revoked-manager", teamId: "team-falcons", accountId: "acct-revoked-manager", role: "manager", status: "revoked", source: "owner_grant", grantedBy: "acct-owner-falcons", grantedAt: "2026-11-20T10:00:00Z", revokedAt: "2026-12-20T10:00:00Z", expiresAt: null },
-    { membershipId: "tm-fal-u14-owner", teamId: "team-falcons-u14", accountId: "acct-owner-falcons-u14", role: "owner", status: "active", source: "created_team", grantedBy: null, grantedAt: "2026-12-05T10:00:00Z", expiresAt: null },
+    { membershipId: "tm-fal-u14-owner", teamId: "team-falcons-7360", accountId: "acct-owner-falcons-u14", role: "owner", status: "active", source: "created_team", grantedBy: null, grantedAt: "2026-12-05T10:00:00Z", expiresAt: null },
     { membershipId: "tm-lions-owner", teamId: "team-lions", accountId: "acct-owner-lions", role: "owner", status: "active", source: "created_team", grantedBy: null, grantedAt: "2026-11-18T10:00:00Z", expiresAt: null },
     { membershipId: "tm-lions-viewer", teamId: "team-lions", accountId: "acct-viewer-lions", role: "viewer", status: "active", source: "accepted_invite", grantedBy: "acct-owner-lions", grantedAt: "2026-12-04T10:00:00Z", expiresAt: "2027-12-31T23:59:59Z" }
   ];
@@ -901,7 +901,7 @@
       position: member.position,
       status: "active"
     })),
-    "team-falcons-u14": falconsU14Roster.map((member, index) => ({
+    "team-falcons-7360": falconsU14Roster.map((member, index) => ({
       memberId: `tm-fal-u14-member-${index + 1}`,
       playerId: member.playerId || null,
       name: member.name,
@@ -945,7 +945,7 @@
     pub("pub-lions-edb-schedule", "team-lions", "edb8da05", "schedule", "published", "acct-owner-lions", "2026-12-23T16:00:00Z"),
     pub("pub-lions-edb-recording-1", "team-lions", "edb8da05", "recording", "published", "acct-owner-lions", "2026-12-23T17:00:00Z"),
     pub("pub-lions-edb-recording-2", "team-lions", "edb8da05", "recording", "withdrawn", "acct-owner-lions", "2026-12-24T09:00:00Z"),
-    pub("pub-fal7360-f70-schedule", "team-falcons-u14", "f70c7360", "schedule", "published", "acct-owner-falcons-u14", "2026-12-22T10:00:00Z")
+    pub("pub-fal7360-f70-schedule", "team-falcons-7360", "f70c7360", "schedule", "published", "acct-owner-falcons-u14", "2026-12-22T10:00:00Z")
   ];
 
   /* Live and members-only recap access is granted directly for this account,
@@ -1044,6 +1044,8 @@
        a per-match entry ID. An entryID must never be shared across games. */
     game.roster = (game.roster || []).map((entry, index) => ({
       ...entry,
+      // This fixture is the Falcons home roster. No side is inferred from a profile.
+      sideId: entry.sideId || (game.code === "edb8da05" ? "edb8da05-home" : null),
       entryId: `${game.code}-e${index + 1}`
     }));
     if (!game.checkinPolicy) {

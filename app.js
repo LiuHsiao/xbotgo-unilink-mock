@@ -300,7 +300,9 @@ function prepareMatch() {
 
   if (parsed.kind === "team") {
     view = "team";
-    teamInfo = TEAMS[parsed.id] || null;
+    // Keep the first U14 links working without resolving teams by display name.
+    if (routeId === "team-falcons-u14") routeId = "team-falcons-7360";
+    teamInfo = Object.hasOwn(TEAMS, routeId) ? TEAMS[routeId] : null;
     if (!teamInfo) { linkUnavailable = true; unavailableReason = "unknown"; }
     return;
   }
@@ -503,7 +505,7 @@ function loadState() {
         id,
         entryId: receipt.entryId,
         accountId: typeof receipt.accountId === "string" ? receipt.accountId : null,
-        registrantKey: typeof receipt.registrantKey === "string" ? receipt.registrantKey : "",
+        registrantKey: receipt.accountId ? `acct:${receipt.accountId}` : `contact:${receipt.contact || ""}`,
         name: typeof receipt.name === "string" ? receipt.name : "",
         number: typeof receipt.number === "string" ? receipt.number : "",
         position: typeof receipt.position === "string" ? receipt.position : "",
@@ -1214,6 +1216,12 @@ function applyRegistration(entry, contact, updating, receiptId) {
     }
     /* Only this receipt changes. Other parents' receipts, the entry and the
        Player / Team records stay untouched. */
+    if (Object.values(state.receipts).some((other) => other.id !== receipt.id
+      && other.entryId === entry.entryId && other.registrantKey === registrantKey)) {
+      showToast("That contact already has a check-in for this player");
+      return null;
+    }
+    receipt.registrantKey = registrantKey;
     receipt.channel = contact.channel;
     receipt.contact = contact.value;
     receipt.masked = contact.masked;
@@ -1652,7 +1660,17 @@ function renderGameDetail() {
   }
 
   const find = $("#gdFindHighlights");
-  if (find) find.hidden = !match.analysis;
+  if (find) {
+    find.hidden = !match.analysis;
+    const granted = rosterCandidates().filter((row) => hasApprovedEntryClaim(currentAccount(), match.code, row.entryId));
+    const title = find.querySelector("strong");
+    const subtitle = find.querySelector("small");
+    if (subtitle) subtitle.textContent = granted.length === 1 ? "Watch your free preview."
+      : granted.length ? "Choose a player to watch." : "Find a player from this game.";
+    if (title) title.textContent = granted.length === 1
+      ? entrySubject(granted[0]).name + "’s highlights"
+      : granted.length ? "My players’ highlights" : "Find my highlights";
+  }
 
   if (!gdTab) gdTab = "replay";
   gdSetTab(gdTab);
@@ -2392,7 +2410,7 @@ function personalIntroHTML(entries, options = {}) {
     const history = account ? personalClaimHistory(match.code, entry.entryId, account) : [];
     const last = history[history.length - 1];
     const status = last ? effectiveClaimStatus(last) : null;
-    const stateLabel = status === "approved" ? "Verified for this game"
+    const stateLabel = status === "approved" ? (options.family ? "" : "Verified")
       : status === "pending" ? "Request pending"
       : status ? "Request status available" : "";
     return `
@@ -2433,20 +2451,21 @@ function personalIntroHTML(entries, options = {}) {
         <span class="ai-mark"><svg class="ico"><use href="#i-spark"></use></svg></span>
         <div>
           <div class="overline">${options.personalOnly ? "My Game · this match only" : "Personal highlights"}</div>
-          <h3>Find My Highlights</h3>
+          <h3>${options.family ? "Choose a player" : "Find your player"}</h3>
         </div>
       </div>
-      <p class="personal-lede">${options.personalOnly
-        ? "This account has My Game access for this match only. Choose an entry you’re already verified for. The full match replay and roster aren’t included."
-        : "Here for one player? Choose who you’re looking for. Access is checked for this game only — you don’t need to have checked in."}</p>
       <div class="candidate-grid">${cards}</div>
-      ${options.personalOnly ? "" : `<button class="text-btn personal-alt" type="button" data-action="request-open">Not on the list? Request a claim</button>`}
+      ${options.personalOnly ? "" : options.family
+        ? `<button class="text-btn personal-alt" type="button" data-action="find-another">Find another player</button>`
+        : `<button class="text-btn personal-alt" type="button" data-action="request-open">Not on the list?</button>`}
       ${requestForm}
     </div>`;
 }
 
 function flowBackHTML() {
-  return `<button class="text-btn personal-back" type="button" data-action="choose-back">← All players</button>`;
+  const account = currentAccount();
+  if (account && !hasRecapAccess(match, account) && personalOnlyEntries(account).length <= 1) return "";
+  return `<button class="text-btn personal-back" type="button" data-action="choose-back">← Players</button>`;
 }
 
 function personalPreviewBlockHTML(clip, label = "Free preview") {
@@ -2478,15 +2497,9 @@ function revokedOrderHistoryHTML(account, entry) {
 function statusActionButtons(claim, options = {}) {
   const status = effectiveClaimStatus(claim);
   const id = escapeHTML(claim.id);
-  if (status === "pending") {
+  if (status === "pending" || status === "needs_info") {
     return `<div class="claim-request-actions">
-      <button class="btn-ghost" type="button" data-action="claim-check" data-claim-id="${id}">Check status</button>
-      <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${id}">Withdraw request</button>
-    </div>`;
-  }
-  if (status === "needs_info") {
-    return `<div class="claim-request-actions">
-      <button class="btn-ghost" type="button" data-action="claim-check" data-claim-id="${id}">Check again</button>
+      <button class="btn-ghost" type="button" data-action="switch-account">Switch account</button>
       <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${id}">Withdraw request</button>
     </div>`;
   }
@@ -2506,7 +2519,7 @@ function personalFlowHTML(entryId) {
   const account = currentAccount();
   const entry = findEntry(entryId);
   if (!account || !entry) return "";
-  const profile = entry.playerId ? PLAYERS[entry.playerId] : null;
+  const side = (match.sides || []).find((item) => item.sideId === entry.sideId);
   const group = entryHighlights(match.code, entry);
   const subject = entrySubject(entry);
   const flow = personalFlow(match.code, entry, account);
@@ -2517,7 +2530,7 @@ function personalFlowHTML(entryId) {
   const head = `
     <div class="personal-player-head">
       <span class="candidate-avatar" style="background:${hexToRgba(accent, 0.16)};color:${accent}">${escapeHTML(initials(subject.name))}</span>
-      <div><strong>${label}</strong><span>${escapeHTML(subject.position || "")}${profile && profile.teamIds && TEAMS[profile.teamIds[0]] ? ` · ${escapeHTML(TEAMS[profile.teamIds[0]].name)}` : ""}</span></div>
+      <div><strong>${label}</strong><span>${escapeHTML(subject.position || "")}${side && side.name ? ` · ${escapeHTML(side.name)}` : ""}</span></div>
     </div>`;
 
   if (flow.step === "confirm") {
@@ -2531,7 +2544,7 @@ function personalFlowHTML(entryId) {
           <button class="choice-btn" type="button" data-action="claim-submit" data-relation="self"><strong>This is me</strong><span>I’m the player</span></button>
           <button class="choice-btn" type="button" data-action="claim-submit" data-relation="parent"><strong>This is my child</strong><span>I’m a parent or guardian</span></button>
         </div>
-        <p class="fineprint">Choosing a relationship only sends a request. Checking in with a contact is not verification, and a name or jersey number is only a hint.</p>
+        <p class="fineprint">Access requires a verified game registration.</p>
       </div>`;
   }
 
@@ -2540,10 +2553,8 @@ function personalFlowHTML(entryId) {
       <div class="personal-card">
         ${flowBackHTML()}
         ${head}
-        <div class="overline">Request received · Mock</div>
-        <h3>We’re still checking your request</h3>
-        <p class="personal-lede">We’re still checking your request. You don’t need to submit it again.</p>
-        <p class="fineprint">Request #${escapeHTML(flow.claim.id.slice(-6))} · This request covers one game only. It won’t add you to the team.</p>
+        <h3>We can’t verify this player yet</h3>
+        <p class="personal-lede">Your request is saved. If you already have access with another account, switch to it to watch.</p>
         ${statusActionButtons(flow.claim)}
       </div>`;
   }
@@ -2555,8 +2566,7 @@ function personalFlowHTML(entryId) {
         ${head}
         <div class="overline">More information needed</div>
         <h3>We couldn’t verify your participation in this game</h3>
-        <p class="personal-lede">This request needs a valid participation record from the sign-up source used for this game. Ask the organiser which source they used for your entry.</p>
-        <p class="fineprint">No sign-up source is connected in this mock. Checking again uses the same request; there is no self-approval or automatic review step.</p>
+        <p class="personal-lede">We need a matching game registration. Try the account you registered with.</p>
         ${statusActionButtons(flow.claim)}
       </div>`;
   }
@@ -2651,7 +2661,7 @@ function personalFlowHTML(entryId) {
         ${head}
         <div class="overline">Free preview · 1 clip</div>
         <h3>Is this ${name}?</h3>
-        <p class="personal-lede">Watch this fixed preview clip. If it’s your player, confirm — the rest of their highlights stay locked until you choose to unlock them.</p>
+        <p class="personal-lede">Watch the preview and confirm the player. There’s no charge.</p>
         <button class="trial-clip" type="button" data-action="trial-play" data-clip-id="${escapeHTML(clip.id)}">
           <img src="${escapeHTML(clip.thumb)}" alt="">
           <span class="trial-clip-shade"></span>
@@ -2662,7 +2672,7 @@ function personalFlowHTML(entryId) {
           <button class="btn-primary" type="button" data-action="trial-confirm">Yes, this is ${name}</button>
           <button class="text-btn" type="button" data-action="trial-report">Not ${name} — report a mistake</button>
         </div>
-        <p class="fineprint">Confirming this clip is free.</p>
+
       </div>`;
   }
 
@@ -2687,17 +2697,11 @@ function personalFlowHTML(entryId) {
         ${head}
         <div class="overline">Confirmed</div>
         <h3>${name}’s highlight preview</h3>
-        <p class="personal-lede">Your confirmed free preview stays included below. The other <strong>${rest.length}</strong> clip${rest.length === 1 ? "" : "s"} from this match aren’t available to buy in this UniLink mock.</p>
+        <p class="personal-lede">Replay this clip for free. Additional highlights aren’t available to buy yet.</p>
         ${personalPreviewBlockHTML(clips[0])}
         <ol class="offer-list">
           ${rest.map((clip) => `<li><span>${escapeHTML(clip.title)}</span><span>${escapeHTML(clip.duration || "")} · Locked</span></li>`).join("")}
         </ol>
-        <div class="offer-unavailable" role="note">
-          <span class="overline">Mock · no purchase channel</span>
-          <strong>More clips aren’t available here</strong>
-          <p>This account has a verified free preview, but this mock has no payment channel, live quote and confirmed delivery. You can’t be charged, and no button here can unlock the rest.</p>
-        </div>
-        <p class="fineprint">Your confirmed preview stays playable. Confirming it never charged you.</p>
         <button class="text-btn" type="button" data-action="release-claim">Release this claim</button>
       </div>`;
   }
@@ -2710,7 +2714,7 @@ function personalOnlyEntries(account) {
   return (match.roster || []).filter((entry) => {
     const group = entryHighlights(match.code, entry);
     if (!group || !group.clips || !group.clips.length) return false;
-    return personalClaimHistory(match.code, entry.entryId, account).length > 0;
+    return hasApprovedEntryClaim(account, match.code, entry.entryId);
   });
 }
 
@@ -2748,8 +2752,8 @@ function renderPersonalHost(host, personalOnly) {
   }
 
   const allowedIds = new Set(candidates.map((entry) => entry.entryId));
+  const authorized = candidates.filter((entry) => hasApprovedEntryClaim(account, match.code, entry.entryId));
   if (!personalUI.selectedEntryId && !personalUI.browsing) {
-    const authorized = candidates.filter((entry) => hasApprovedEntryClaim(account, match.code, entry.entryId));
     if (authorized.length === 1) personalUI.selectedEntryId = authorized[0].entryId;
   }
   if (personalUI.selectedEntryId && !allowedIds.has(personalUI.selectedEntryId)) {
@@ -2761,7 +2765,8 @@ function renderPersonalHost(host, personalOnly) {
     host.innerHTML = personalFlowHTML(personalUI.selectedEntryId);
     return;
   }
-  host.innerHTML = personalIntroHTML(candidates, { personalOnly });
+  const family = authorized.length > 0 && (!personalUI.browsing || personalOnly);
+  host.innerHTML = personalIntroHTML(family ? authorized : candidates, { personalOnly, family });
 }
 
 function renderPersonalSection() {
@@ -2791,13 +2796,13 @@ function requestClaimHTML(claim) {
   return `
     <div class="personal-card">
       <button class="text-btn personal-back" type="button" data-action="request-back">← Find My Highlights</button>
-      <div class="overline">Request received · Mock</div>
+      <div class="overline">Request saved</div>
       <h3>${escapeHTML(claim.name || "Your player")}${claim.number ? ` #${escapeHTML(claim.number)}` : ""}</h3>
       <p class="personal-lede">This request covers one game only. It won’t add you to the team.</p>
       ${claim.entryId ? "" : candidates.length
         ? `<p class="personal-lede">We found ${candidates.length === 1 ? "one possible roster entry" : `${candidates.length} possible roster entries`}. Choose the one that is you or your child. Choosing only tells us where to check — it doesn’t approve the request.</p><div class="candidate-grid claim-candidates">${candidateButtons}</div>`
-        : `<p class="personal-lede">We couldn’t verify your participation in this game. We couldn’t match a roster entry from that name and number. Ask the organiser which sign-up source they used for this game, then try again.</p>`}
-      <p class="fineprint">The web mock never creates a long-term Player ID and has no Approve or Decline control.</p>
+        : `<p class="personal-lede">We couldn’t verify your participation in this game. We couldn’t match a roster entry from that name and number. Check the spelling and jersey number.</p>`}
+      <p class="fineprint">This won’t create a player profile.</p>
       <button class="text-btn" type="button" data-action="claim-withdraw" data-claim-id="${escapeHTML(claim.id)}">Withdraw request</button>
     </div>`;
 }
@@ -2848,7 +2853,7 @@ function handleClaimSubmit(relation) {
   personal.claims.push(claim);
   savePersonal();
   renderPersonalSection();
-  showToast("Request sent — we’ll show the result here");
+  showToast("Request saved for this game");
 }
 
 function handleClaimPickEntry(claimId, entryId) {
@@ -2878,7 +2883,7 @@ function handleClaimRetry(claimId) {
   if (!account || !claim) return;
   const status = effectiveClaimStatus(claim);
   if (status === "pending") {
-    showToast("We’re still checking your request. You don’t need to submit it again.");
+    showToast("Your request is saved. Verification is unavailable.");
     return;
   }
   if (status === "needs_info" && !claim.entryId) {
@@ -2934,7 +2939,7 @@ function handleClaimReclaim() {
   });
   savePersonal();
   renderPersonalSection();
-  showToast("New request sent — the old claim stays closed");
+  showToast("Request saved for this game");
 }
 
 function handleWithdrawClaim(claimId) {
@@ -3112,15 +3117,27 @@ function onPersonalClick(event) {
   const action = target.dataset.action;
 
   switch (action) {
+    case "switch-account":
+      switchAccount();
+      break;
     case "choose-entry":
       personalUI.selectedEntryId = target.dataset.entryId;
       personalUI.requestClaimId = null;
       personalUI.browsing = false;
       renderPersonalSection();
       break;
+    case "find-another":
+      personalUI.browsing = true;
+      personalUI.requestOpen = false;
+      personalUI.selectedEntryId = null;
+      renderPersonalSection();
+      break;
     case "choose-back":
       personalUI.selectedEntryId = null;
-      personalUI.browsing = true;
+      // A single authorized player would otherwise send Back straight to itself.
+      personalUI.browsing = match.roster.filter((entry) =>
+        hasApprovedEntryClaim(currentAccount(), match.code, entry.entryId)).length < 2;
+      personalUI.requestOpen = false;
       renderPersonalSection();
       break;
     case "claim-submit":
@@ -3321,6 +3338,15 @@ function teamGames(teamId) {
 }
 
 function teamLiveCard(game) {
+  if (!activeContentGrant(game.code, "live")) {
+    return `<div class="team-game">
+      <div class="team-game-top"><span class="team-game-date">${escapeHTML(game.dateLabel || game.dateShort || "")}</span></div>
+      <strong class="team-game-title">${escapeHTML(game.title)}</strong>
+      <span class="team-game-foot">Live video isn’t shared with this account.
+        <button type="button" class="text-btn" data-action="switch-account">Switch account</button>
+      </span>
+    </div>`;
+  }
   const down = game.stream === "down";
   const pill = down
     ? `<span class="team-pill is-warn"><span class="pulse-dot"></span> Reconnecting</span>`
@@ -3330,7 +3356,7 @@ function teamLiveCard(game) {
       <div class="team-game-top">${pill}<span class="team-game-date">${escapeHTML(game.dateShort || "")}</span></div>
       <strong class="team-game-title">${escapeHTML(game.title)}</strong>
       <div class="team-game-score">${escapeHTML(String(game.homeScore))} – ${escapeHTML(String(game.awayScore))} <span>· ${escapeHTML(String(game.liveMinute))}′</span></div>
-      <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>${down ? "Live access is checked again →" : "Live access is checked again →"}</span></span>
+      <span class="team-game-foot">${escapeHTML(game.venue || "")}<span>${down ? "Check stream →" : "Watch live →"}</span></span>
     </a>`;
 }
 
@@ -3446,8 +3472,8 @@ function renderTeamPage() {
 
   const bucket = teamGames(teamInfo.id);
   const roleLabel = access.role.charAt(0).toUpperCase() + access.role.slice(1);
-  const noun = ["Owner", "Manager"].includes(roleLabel) ? "Owner and Manager tools apply to this team only." : "Read-only team page.";
-  let html = `<div class="team-access-line"><span class="team-role-chip">${escapeHTML(roleLabel)}</span><span>Signed in as ${escapeHTML(access.account.masked)} · ${noun}</span></div>`;
+  let html = access.canManage
+    ? `<div class="team-access-line"><span class="team-role-chip">${escapeHTML(roleLabel)}</span></div>` : "";
   html += teamSectionHTML("Live now", `${bucket.live.length} match${bucket.live.length === 1 ? "" : "es"}`, bucket.live.map(teamLiveCard));
   html += teamSectionHTML("Upcoming", `${bucket.upcoming.length} match${bucket.upcoming.length === 1 ? "" : "es"}`, bucket.upcoming.map(teamUpcomingCard));
   if (bucket.cancelled.length) {
@@ -3849,7 +3875,7 @@ function renderAccountDialog() {
       </form>`;
   } else {
     host.innerHTML = `
-      <p class="account-note">Use the email or phone you checked in with. We’ll send a 6-digit code.</p>
+      <p class="account-note">Sign in with the account that has access to this game or team.</p>
       <form id="accountForm" novalidate>
         <label class="field" for="accountContact"><span>Email or phone</span>
           <input id="accountContact" name="accountContact" type="text" inputmode="email" autocomplete="email" placeholder="name@email.com or +1 415 555 0192">
@@ -3857,7 +3883,7 @@ function renderAccountDialog() {
         <p class="field-error" id="accountContactError" role="alert" hidden></p>
         <button class="btn-primary" type="submit">Send code</button>
       </form>
-      <div class="demo-accounts-box">
+      <div class="demo-accounts-box" ${isDemoChrome ? "" : "hidden"}>
         <p class="overline">Demo accounts</p>
         ${DEMO_ACCOUNTS.map((item) => `<button class="text-btn" type="button" data-account-fill="${escapeHTML(item.contact)}">${escapeHTML(item.contact)} <span>· ${escapeHTML(item.label)}</span></button>`).join("")}
       </div>`;
@@ -4041,6 +4067,7 @@ function renderRecipientHead() {
 function renderDemoAccounts() {
   const node = $("#demoAccounts");
   if (!node) return;
+  if (!isDemoChrome) { node.hidden = true; return; }
   const primary = DEMO_ACCOUNTS.filter((item) => item.primary);
   const list = primary.length ? primary : DEMO_ACCOUNTS.slice(0, 3);
   node.innerHTML = "Mock fixture accounts: " + list.map((item) => `<button class="text-btn inline-link" type="button" data-demo-account="${escapeHTML(item.contact)}">${escapeHTML(item.contact)}</button><span> (${escapeHTML(item.label)})</span>`).join(" · ") + `<span> · More in the account menu.</span>`;

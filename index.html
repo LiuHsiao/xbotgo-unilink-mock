@@ -270,7 +270,7 @@
                   </div>
                   <p class="field-hint" id="contactHint">Use one contact only: an email, or a phone number with country code.</p>
                   <div class="consent-block">
-                    <p class="consent-disclosure">Checking in creates an XbotGo account or uses your existing one. It is for this match only: match-day check-in and updates. If personal highlights are available, you can verify a claim and watch one fixed preview clip free; extra clips are checked separately and aren’t sold in this mock.</p>
+                    <p class="consent-disclosure">Checking in creates or uses an XbotGo account for this game’s updates. Personal highlights require separate verification. One preview is free.</p>
                     <label class="consent-row">
                       <input type="checkbox" id="consentCheck" name="consent" aria-describedby="consentError">
                       <span class="consent-box" aria-hidden="true"><svg class="ico"><use href="#i-check"></use></svg></span>
@@ -404,13 +404,13 @@
                         <h2>Sign in to continue</h2>
                       </div>
                     </div>
-                    <p class="gate-lede">The full page for this match is reserved for verified visitors. Use the email or phone you checked in with.</p>
+                    <p class="gate-lede">Sign in to see the replay or highlights shared with you.</p>
                     <form class="otp-form" id="otpForm" novalidate>
                       <div class="otp-step" id="otpContactStep">
                         <label class="field" for="otpContact"><span>Email or phone</span>
                           <input id="otpContact" name="otpContact" type="text" inputmode="email" autocomplete="email" placeholder="name@email.com or +1 415 555 0192" aria-describedby="otpContactHint otpContactError">
                         </label>
-                        <p class="field-hint" id="otpContactHint">Use the email or phone you checked in with.</p>
+                        <p class="field-hint" id="otpContactHint">Use the account that has access. No check-in required.</p>
                         <p class="field-hint demo-accounts" id="demoAccounts"></p>
                         <p class="field-error" id="otpContactError" role="alert" hidden></p>
                         <button class="btn-primary" id="otpSendBtn" type="submit">Send code</button>
@@ -566,7 +566,6 @@
 
                     <!-- My Game: the existing UniLink personal flow (one free clip; pay for more) -->
                     <div class="gd-panel" data-gd-panel="mygame" role="tabpanel" hidden>
-                      <div class="section-head gd-first-head"><h3>My Game</h3></div>
                       <div class="personal-section" id="personalSection" hidden></div>
                     </div>
 
